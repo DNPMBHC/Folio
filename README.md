@@ -1,103 +1,84 @@
 # Folio Memory
 
-> *formerly Palimpsest — existing memory data in `~/.palimpsest` and internal API routes stay fully compatible*
+> Long-term memory plugin for **DeepSeek Harness** — **Remembers what matters, keeps personas separate, makes every change visible, and stays local on your device.**
 
-> **Native 4-Layer Hybrid Long-Term Memory Plugin for DeepSeek Harness (`0.2.2+` / `dsh.bundle`)**
->
-> **Zero Runtime Dependencies · Prefix-Cache Safe · Local-First · GNU GPL v3.0**
-
-[中文文档](./README.zh.md) · [Architecture](./ARCHITECTURE.md)
+[中文说明](./README.zh.md)
 
 ---
 
-## Overview
+## What It Feels Like to Use
 
-**Folio** plugs a local-first, version-controlled, 4-layer hybrid memory engine directly into **DeepSeek Harness** as a first-class external bundle (`dsh.bundle` + `dsh.client`), inheriting DeepSeek Harness's native desktop/web shell, model routing, tool execution (Native & PTC), and theme tokens:
+Most AI chats forget who you are, how you like to work, and what you talked about the moment you open a new thread.
 
-- **L1 — MemFS v2 Git Repository**: Human-readable local Markdown memory files with YAML frontmatter, directory indices (`MEMORY.md`), automatic Git versioning, and a **byte-frozen system prompt prefix** registered via `ctx.systemPrompt.section()` to preserve high LLM Prompt Cache hit rates. Supports mounting existing local MemFS repositories non-destructively.
-- **L2 — Tri-Path Hybrid Recall Engine**: Powered by Node 22+/24 built-in `node:sqlite` (zero native C++ build steps), combining **SQLite FTS5 `trigram` search + semantic vector scoring + HippoRAG 2 Personalized PageRank (PPR) multi-hop graph association** with RRF fusion, automatically injected per turn via `ctx.systemPrompt.context()`.
-- **L3 — Bi-Temporal Structured Facts**: Tracks both valid time (`valid_from` / `valid_to`) and transaction time (`recorded_at`) with file citations and quotes. Conflicting updates supersede previous facts rather than overwriting history, preserving complete lineage chains.
-- **L4 — Local Git Worktree Dream Engine (Sleep-time Compute)**: Runs memory linting and consolidation inside an isolated Git Worktree sandbox and outputs reviewable **Pending Dream PR red/green diffs** for human approval before atomic merge.
-- **Native Memory Center UI**: Registered into DeepSeek Harness's sidebar (`sidebar.panellist`) and main panel (`main`) using neutral `--dsw-*` host design tokens (light & dark themes), featuring an interactive dot-grid graph, 6-month activity heatmap + line-numbered Git diff viewer, Markdown reader/editor, bi-temporal facts timeline, tri-path recall inspector, dream PR reviewer, linter, and directory mounter.
+With **Folio**, your AI behaves like someone who genuinely knows you over time:
+
+- **Remembers naturally**: Preferences, routines, important events, and ongoing plans mentioned in chat are captured automatically—no need to repeat yourself every session.
+- **Brings back the right context**: When a familiar topic, person, or plan comes up again, Folio recalls the relevant memories so conversations pick up where they left off.
+- **Grows with your approval**: When an adjustment to the AI's style or notes is suggested, Folio presents it for your review first. Nothing is silently overwritten, and every change can be rolled back.
+- **Stays out of the way when you need a blank slate**: When starting a new chat, choose any memory-enabled AI—or switch to **Memory-Free Mode** for quick one-off tasks with zero carryover.
+- **Fully transparent**: Open **Memory** in the sidebar to see everything the AI remembers, how memories connect, and how they have evolved over time. Edit or delete anything whenever you want.
 
 ---
 
-## Installation (DeepSeek Harness 0.2.2+)
+## Key Features
 
-### Option 1: Via `dsh` CLI (Recommended)
+- **Multiple Independent Memory AIs**: Create separate memory spaces for different roles—work partner, writing assistant, or everyday companion—so contexts never mix.
+- **Live Recall Indicator**: Whenever the AI recalls relevant memories during a conversation, a compact indicator appears in the header so you can inspect exactly what came to mind.
+- **Visual Memory Graph & Timeline**: Explore memories in an interactive 2D/3D graph or browse a timeline of changes and edits over the past months.
+- **Tracked Fact Updates**: When something changes (a new city, a revised plan), the new fact supersedes the old one while keeping the full history intact.
+- **Memory Cleanup & Health Checks**: Spot overly long, duplicated, or outdated notes and review clean before/after diffs before applying changes.
+- **Character Cards & Lorebook**: Customize each AI's personality, tone, and background. Keyword-triggered lorebook entries activate only when relevant topics appear.
+- **Chat History Import & Full Backups**: Selectively turn past conversations into long-term memories, and export or restore entire memory AIs in one package.
+- **Built-in Update Checker**: Check for new releases, read release notes, and verify DeepSeek Harness compatibility directly inside **Memory → Manage → 版本与更新**.
 
-```bash
-# macOS desktop app bundled CLI (or simply `dsh` if already on your PATH)
-DSH="/Applications/DeepSeek Harness.app/Contents/Resources/runtime/cli/bin/dsh"
+---
 
-# Install into the Desktop profile (restart DeepSeek Harness to open "Memory" from the sidebar)
-"$DSH" plugin --profile desktop add github:DNPMBHC/Folio
+## Installation
 
-# Or install from a local clone
-"$DSH" plugin --profile desktop add file:/path/to/Folio
-```
+> Requires **DeepSeek Harness 0.2.2 or later**
 
-### Option 2: Via DeepSeek Harness Plugins UI
+### Option 1: Install Inside DeepSeek Harness (Recommended)
 
-Open **DeepSeek Harness → Plugins** and install:
+Open **DeepSeek Harness → Plugins**, choose to install an external plugin, and enter:
 
 ```text
 github:DNPMBHC/Folio
 ```
 
-### Updating from GitHub
+Restart DeepSeek Harness when finished. **Memory** will appear in the sidebar.
+
+### Option 2: Install via CLI
+
+```bash
+# macOS bundled CLI (or use `dsh` directly if it is on your PATH)
+DSH="/Applications/DeepSeek Harness.app/Contents/Resources/runtime/cli/bin/dsh"
+
+"$DSH" plugin --profile desktop add github:DNPMBHC/Folio
+```
+
+Restart DeepSeek Harness after installing.
+
+---
+
+## Updating
+
+Check for updates inside the plugin under **Memory → Manage → 版本与更新**, or update via CLI:
 
 ```bash
 DSH="/Applications/DeepSeek Harness.app/Contents/Resources/runtime/cli/bin/dsh"
 
-# Update to the latest release/commit on GitHub
+# Update to the latest version
 "$DSH" plugin --profile desktop add github:DNPMBHC/Folio
 
-# Or pin a specific release tag
+# Or install a specific release
 "$DSH" plugin --profile desktop add github:DNPMBHC/Folio#v0.5.0
 ```
 
-You can also check the current plugin version, latest GitHub release, and DeepSeek Harness compatibility inside **Memory Center → Manage → 版本与更新**. Restart DeepSeek Harness (or reload the plugin) after updating.
+Restart DeepSeek Harness after updating.
 
 ---
 
-## Native Agent Tools (7 Tools)
+## Privacy & License
 
-Once enabled, DeepSeek Harness agents automatically gain access to:
-
-- `palimpsest_memory_search` *(parallel-safe)* — Tri-path hybrid recall (FTS5 trigram + vector + HippoRAG 2 PPR)
-- `palimpsest_memory_read` *(parallel-safe)* — Line-range Markdown memory file reader
-- `palimpsest_memory_write` — Create/update memory file with automatic Git commit & index sync
-- `palimpsest_memory_edit` — Targeted snippet replacement with automatic Git commit
-- `palimpsest_memory_lint` *(parallel-safe)* — MemFS v2 health check (frontmatter, oversized files, broken links, missing indices)
-- `palimpsest_record_fact` — Upsert/evolve a bi-temporal structured fact with provenance and superseding lineage
-- `palimpsest_trigger_dream` — Trigger a sandboxed Git Worktree consolidation run and emit a reviewable diff
-
----
-
-## Development & Auto-Reload Workflow
-
-```bash
-git clone https://github.com/DNPMBHC/Folio.git
-cd Folio
-npm install
-
-# Build host & client bundles (lib/index.js + lib/client.js)
-npm run build
-
-# Watch mode: auto-rebuilds lib/ in ~30ms on source edits
-npm run watch
-
-# Standalone local preview with live rebuild watcher (http://127.0.0.1:4320)
-npm run dev
-
-# Run tests (memory kernel + DSH plugin contract) & security audit
-npm test
-npm run audit:security
-```
-
----
-
-## License
-
-Licensed under **GNU General Public License v3.0 (`GPL-3.0-only`)**. See [LICENSE](./LICENSE) and [THIRD_PARTY_NOTICES.md](./THIRD_PARTY_NOTICES.md).
+- **Local-first**: Your memories, character settings, imported history, and backups stay on your own computer. Folio does not upload your memory data to any third-party server.
+- **License**: Released under the [GNU GPL v3.0](./LICENSE) license.
