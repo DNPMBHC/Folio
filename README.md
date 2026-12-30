@@ -43,6 +43,20 @@ Open **DeepSeek Harness → Plugins** and install:
 github:DNPMBHC/Palimpsest
 ```
 
+### Updating from GitHub
+
+```bash
+DSH="/Applications/DeepSeek Harness.app/Contents/Resources/runtime/cli/bin/dsh"
+
+# Update to the latest release/commit on GitHub
+"$DSH" plugin --profile desktop add github:DNPMBHC/Palimpsest
+
+# Or pin a specific release tag
+"$DSH" plugin --profile desktop add github:DNPMBHC/Palimpsest#v0.4.0
+```
+
+You can also check the current plugin version, latest GitHub release, and DeepSeek Harness compatibility inside **Memory Center → Manage → 版本与更新**. Restart DeepSeek Harness (or reload the plugin) after updating.
+
 ---
 
 ## Native Agent Tools (7 Tools)

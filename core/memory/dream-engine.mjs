@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import { buildCurationSystemRules } from './curation-standards.mjs';
 
 /**
  * L4 · 本地自主梦境引擎（Sleep-time Compute + A-MEM 双向演化 + Git Worktree PR 审核）
@@ -61,6 +62,7 @@ export class DreamEngine {
     trigger = 'manual',
     mergePolicy = 'review',
     focusPrompt = '',
+    customCurationRules = '',
     recentTranscripts = [],
     callDreamModel = null,
     maxSteps = 8,
@@ -109,7 +111,7 @@ export class DreamEngine {
           return run;
         }
       } else {
-        await this._runLlmDreamLoop({ wtDir, run, focusPrompt, recentTranscripts, callDreamModel, maxSteps });
+        await this._runLlmDreamLoop({ wtDir, run, focusPrompt, customCurationRules, recentTranscripts, callDreamModel, maxSteps });
       }
 
       // 在 worktree 沙箱内计算变更 diff
@@ -199,11 +201,15 @@ export class DreamEngine {
     };
   }
 
-  async _runLlmDreamLoop({ wtDir, run, focusPrompt, recentTranscripts, callDreamModel, maxSteps }) {
+  async _runLlmDreamLoop({ wtDir, run, focusPrompt, customCurationRules = '', recentTranscripts, callDreamModel, maxSteps }) {
     const files = this.repo.listFiles({ baseDir: wtDir, includeAssets: false });
-    const treeSummary = files
-      .map((f) => `- [${f.tier}] ${f.path}${f.description ? `: ${f.description}` : ''} (${f.chars} chars)`)
-      .join('\n');
+    const treeLines = files
+      .slice(0, 80)
+      .map((f) => `- [${f.tier}] ${f.path}${f.description ? `: ${f.description}` : ''} (${f.chars} chars)`);
+    if (files.length > 80) {
+      treeLines.push(`- …（其余 ${files.length - 80} 篇未展开，可按需读取目录索引）`);
+    }
+    const treeSummary = treeLines.join('\n');
 
     const activeFacts = this.temporalFacts.listFacts({ status: 'active', limit: 30 });
     const factsSummary = activeFacts
@@ -211,21 +217,24 @@ export class DreamEngine {
       .join('\n');
 
     const transcriptText = recentTranscripts
-      .slice(-40)
-      .map((m) => `[${m.role}] ${String(m.content || '').slice(0, 600)}`)
-      .join('\n');
+      .slice(-30)
+      .map((m) => `[${m.role}] ${String(m.content || '').slice(0, 420)}`)
+      .join('\n')
+      .slice(0, 7200);
 
     const systemPrompt = [
       '你是 Palimpsest 的异步离线梦境整理器（Sleep-time Compute Engine）。',
       '你运行在隔离的 Git Worktree 沙箱内，任何修改都会被生成 Diff 供审查，请大胆、严谨且克制地维护长期记忆质量。',
       '',
-      '你的核心任务：',
-      '1. 从近期对话轨迹中提炼值得长期记住的新事实、用户偏好、关系演进、项目决策，写入合适的记忆文件（核心摘要进 core，细节进 reference/ 或 projects/）。',
-      '2. 若新信息与旧事实冲突或更新，用 `record_temporal_fact` 记录双时态演进（系统会自动将旧事实标为 superseded 并保留出处），同时更新对应 Markdown。',
-      '3. 遵循 A-MEM 双向链接规范：新增或修改文件时，补全相关文件之间的相对 Markdown 链接 `[标题](relative.md)` 并更新所属目录 `MEMORY.md` 索引。',
-      '4. 遵守 MemFS v2：非 `MEMORY.md` 文件必须带 `name` 与 `description` YAML frontmatter；`MEMORY.md` 不带 frontmatter。',
-      '5. 严禁直接修改 `persona.md`（人设由独立反馈反查流程维护）；可将高频印证的用户特征精炼进 `human.md`，将已结束的短期事件归档到 `archive/`。',
-      '6. 如果近期没有值得沉淀的新信息，不要强行改写文件，直接总结原因即可。',
+      '你的核心任务（坚持第一性原理：以删减、提纯、去噪为最高优先级，而不是盲目堆叠新文字）：',
+      '1. 【优先做减法】主动巡检并精简已有认知文档（human.md、relationship/*、projects/*、reference/people/*、reference/topics/*、self/*）：合并重复表述、删除过期琐事与已解决的临时状态、把彻底结束的短期事件迁入 archive/，严控 human.md 容量不臃肿。',
+      '2. 【清除伪补丁】若发现记忆文档里混入了“不要对用户说 XX / 严禁 XX”类行为禁令补丁，立即将其移除，让记忆回归客观事实与自然感受。',
+      '3. 【精准增量巩固】从近期对话轨迹中仅提炼真正值得长期留存的新事实、关系演进、项目决策，以及角色自己的写实日常切片（self/life.md 或 self/thoughts.md）；若与旧事实冲突，用 `record_temporal_fact` 记录双时态演进并更新对应 Markdown。',
+      '4. 【A-MEM 双向链接】新增或修改文件时，补全相对 Markdown 链接 `[标题](relative.md)` 并更新所属目录 `MEMORY.md` 索引。',
+      '5. 【MemFS v2 与人设红线】非 `MEMORY.md` 文件必须带 `name` 与 `description` YAML frontmatter；`MEMORY.md` 不带 frontmatter；严禁直接修改 `persona.md`（人设由独立四层根因诊疗与旧版修复流程维护）。',
+      '6. 如果记忆库已经精炼且近期没有值得沉淀的新信息，不要强行改写文件，直接总结原因即可。',
+      '',
+      buildCurationSystemRules({ scope: 'dream', customRules: customCurationRules }),
     ].join('\n');
 
     const userPrompt = [

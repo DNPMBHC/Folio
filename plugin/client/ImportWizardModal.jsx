@@ -208,6 +208,8 @@ export default function ImportWizardModal({
   useMediaQuery,
   onClose,
   onCompleted,
+  onOpenPersonaCard,
+  onOpenIdentityReview,
 }) {
   const darkMode = useDshDarkMode(useTheme);
   const isMobile = useDshMobile(useMobile, useMediaQuery);
@@ -1819,7 +1821,8 @@ export default function ImportWizardModal({
                         {job.result.factsWritten > 0 && <span>整合事实 {job.result.factsWritten} 条</span>}
                         {job.result.openLoopsWritten > 0 && <span>未完挂念 {job.result.openLoopsWritten} 条</span>}
                         {job.result.momentsExtracted > 0 && <span>相处默契 {job.result.momentsExtracted} 条</span>}
-                        {job.result.initialPersonaWritten && <span>已初始化初期性格</span>}
+                        {job.result.initialPersonaWritten && <span>已初始化写实日常角色卡</span>}
+                        {job.result.identityProposalId && <span>已生成角色卡升级提案（待审阅）</span>}
                         {job.result.archivedSnapshots?.length > 0 && (
                           <span>旧核心/人设归档 {job.result.archivedSnapshots.length} 份</span>
                         )}
@@ -1837,6 +1840,20 @@ export default function ImportWizardModal({
                           </span>
                         )}
                       </div>
+                      {(job.result.initialPersonaWritten || job.result.identityProposalId || job.result.identityUpgradeAvailable) && (
+                        <div className="plm-org-footer-actions" style={{ justifyContent: 'flex-start', paddingTop: 6 }}>
+                          {job.result.initialPersonaWritten && onOpenPersonaCard && (
+                            <button type="button" className="plm-btn plm-btn-subtle plm-btn-sm" onClick={onOpenPersonaCard}>
+                              查看生成的角色卡
+                            </button>
+                          )}
+                          {(job.result.identityProposalId || job.result.identityUpgradeAvailable) && onOpenIdentityReview && (
+                            <button type="button" className="plm-btn plm-btn-subtle plm-btn-sm" onClick={onOpenIdentityReview}>
+                              {job.result.identityProposalId ? '审阅角色卡升级提案' : '去无损升级角色卡'}
+                            </button>
+                          )}
+                        </div>
+                      )}
                     </div>
                   )}
                 </div>

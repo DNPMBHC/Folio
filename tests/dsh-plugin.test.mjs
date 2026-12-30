@@ -98,6 +98,12 @@ function createMockHostContext() {
     contexts,
     tools,
     toolOptions,
+    renderSections: (assembleCtx) =>
+      [...sections]
+        .sort((a, b) => Number(a.order ?? 0) - Number(b.order ?? 0))
+        .map((s) => s.text(assembleCtx))
+        .filter(Boolean)
+        .join('\n\n'),
     getRpcInterceptor: () => rpcInterceptor,
     getFetchRoute: (p = '/api/palimpsest/rpc') => fetchRoutes.get(p) || null,
     getFetchRoutes: () => fetchRoutes,
@@ -125,8 +131,8 @@ test('DSH Manifest 契约与零运行时依赖校验', () => {
   assert.equal(pkg.dependencies, undefined, '插件不应声明任何外部运行时 dependencies');
   assert.equal(
     pkg.engines?.dsh,
-    '>=0.2.0-0 <0.3.0 || >=0.3.0-0 <0.4.0 || >=0.4.0-0 <0.5.0',
-    '一套代码必须同时覆盖 0.2.x / 0.3.x / 0.4.x 预发布与正式版本'
+    '>=0.2.0-0 <0.3.0-0 || >=0.3.0-0 <0.4.0-0 || >=0.4.0-0 <0.5.0-0',
+    '一套代码必须同时覆盖 0.2.x / 0.3.x / 0.4.x 预发布与正式版本，且排除 0.5.0-rc.x'
   );
   assert.equal(pkg.dsh?.bundle?.patch, './cordis.patch.yml');
   assert.equal(pkg.dsh?.client?.platform, 'web');
@@ -172,17 +178,22 @@ test('DSH Host 产物 (lib/index.js): 多记忆体隔离、无记忆模式 0 注
     assert.equal(act.result.kind, 'write');
     assert.ok(act.result.paths.includes('reference/project-alpha.md'), 'memory:activity 应记录最近写入/调用的记忆路径');
 
-    const prefix1 = harness.sections[0].text({ agent: { sessionId: 'sess-default' } });
-    const prefix2 = harness.sections[0].text({ agent: { sessionId: 'sess-default' } });
+    const idSec = harness.sections.find((s) => s.name === 'palimpsest:identity-core');
+    const memSec = harness.sections.find((s) => s.name === 'palimpsest:core-memory');
+    assert.ok(idSec && memSec && idSec.order < memSec.order, '高位人格槽位 (order: 10) 应优先于常规记忆槽位 (order: 260)');
+
+    const prefix1 = harness.renderSections({ agent: { sessionId: 'sess-default' } });
+    const prefix2 = harness.renderSections({ agent: { sessionId: 'sess-default' } });
     assert.equal(prefix1, prefix2);
     assert.ok(prefix1.includes('默认记忆助手'), '默认记忆 AI 名称应与插件名解耦');
     assert.ok(!prefix1.includes('Palimpsest 四层混合'), '系统提示词中不应混入插件架构名称');
+    assert.ok(!prefix1.includes('<memory_file path="persona.md"'), 'persona.md 必须彻底脱壳，不得以 <memory_file> 文档形式注入');
 
     // 2. 会话切换到「无记忆工作模式」：0 字节前缀注入、0 动态预取、7 个工具全部隐藏
     const sw = await callFetchRpc(route, 'session:setState', { sessionId: 'sess-work', mode: 'stateless' });
     assert.equal(sw.ok, true);
     assert.equal(sw.result.mode, 'stateless');
-    assert.equal(harness.sections[0].text({ agent: { sessionId: 'sess-work' } }), '');
+    assert.equal(harness.renderSections({ agent: { sessionId: 'sess-work' } }), '');
     assert.equal(harness.contexts[0].text({ agent: { sessionId: 'sess-work' } }), '');
     for (const [toolName, opt] of harness.toolOptions.entries()) {
       assert.equal(opt.when({ agent: { sessionId: 'sess-work' } }), false, `无记忆模式下工具 ${toolName} 必须隐藏`);
@@ -204,7 +215,7 @@ test('DSH Host 产物 (lib/index.js): 多记忆体隔离、无记忆模式 0 注
     const archBodyId = createdBody.result.bodyId;
 
     await callFetchRpc(route, 'session:setState', { sessionId: 'sess-arch', mode: 'body', bodyId: archBodyId });
-    const archPrefix = harness.sections[0].text({ agent: { sessionId: 'sess-arch' } });
+    const archPrefix = harness.renderSections({ agent: { sessionId: 'sess-arch' } });
     assert.ok(archPrefix.includes('架构顾问'));
 
     // 并发连续写入同一记忆体，验证 withWriteLock 零 Git 锁冲突
@@ -303,14 +314,14 @@ test('DSH 真实契约回归: agent.session.id 隔离、agent/pre-step 当轮实
 
     // 1) 无记忆会话使用真实 agent.session.id：核心记忆为空、全部工具隐藏
     await callFetchRpc(route, 'session:setState', { sessionId: 'real-stateless', mode: 'stateless' });
-    assert.equal(harness.sections[0].text(makeRealCtx('real-stateless')), '');
+    assert.equal(harness.renderSections(makeRealCtx('real-stateless')), '');
     for (const [toolName, opt] of harness.toolOptions.entries()) {
       assert.equal(opt.when(makeRealCtx('real-stateless')), false, `真实 agent.session.id 下无记忆模式必须隐藏 ${toolName}`);
     }
 
     // 2) 非默认记忆体使用真实 agent.session.id：核心记忆、工具路由严格隔离且提示词工具名正确
     await callFetchRpc(route, 'session:setState', { sessionId: 'real-book', mode: 'body', bodyId: secondBodyId });
-    const bookPrefix = harness.sections[0].text(makeRealCtx('real-book'));
+    const bookPrefix = harness.renderSections(makeRealCtx('real-book'));
     assert.ok(bookPrefix.includes('小书童'), '应渲染非默认记忆体核心记忆');
     assert.ok(bookPrefix.includes('palimpsest_memory_search'), '核心记忆提示词应使用精确工具名');
 
@@ -544,8 +555,8 @@ test('v2 架构全链路: 读端4道防线、双层强关联成对召回、潜�
       return { agent, scope: agent };
     };
 
-    // 1) 冻结 System Prefix
-    const prefixBefore = harness.sections[0].text(makeRealCtx('sess-v2-a'));
+    // 1) 冻结 System Prefix（高位脱壳身份槽 + 常规记忆槽）
+    const prefixBefore = harness.renderSections(makeRealCtx('sess-v2-a'));
     assert.ok(prefixBefore.includes('写记忆松绑'), '提示词应包含主模型写记忆松绑原则');
     assert.ok(prefixBefore.includes('Silent Grounding'), '提示词应包含情感分寸感准则');
 
@@ -590,7 +601,7 @@ test('v2 架构全链路: 读端4道防线、双层强关联成对召回、潜�
     assert.ok(!personaFile.result.raw.includes('越权测试'), 'persona.md 不得被后台微沉淀改写');
 
     // 校验同会话 System Prefix 依然字节冻结不变，而新变更通过 <memory_delta> 下发
-    const prefixAfter = harness.sections[0].text(makeRealCtx('sess-v2-a'));
+    const prefixAfter = harness.renderSections(makeRealCtx('sess-v2-a'));
     assert.equal(prefixBefore, prefixAfter, '同会话中途写入记忆后，System Prefix 必须保持字节级冻结');
 
     // 3) 寒暄门控：发“嗯嗯好的”时 0 检索噪声，但仍可带出待投递的 <memory_delta>
@@ -643,7 +654,7 @@ test('v2 架构全链路: 读端4道防线、双层强关联成对召回、潜�
     assert.ok(!recalledText1.includes('persona.md') && !recalledText1.includes('human.md'), '自动预取必须隔离核心记忆文件');
     assert.ok(!recalledText1.includes('裁员'), '轻松咖啡话题绝不突兀召回敏感创伤记忆');
 
-    // 同会话紧接着第 2 轮重复问同样问题 → 4 轮冷却去重生效，不重复刷屏相同内容
+    // 同会话紧接着第 2 轮重复问同样问题 → 4 轮记忆冷却去重生效，绝不重复刷屏相同记忆与事实（默认仅保留每轮极简近端人设轻锚定）
     const newSessMsg2 = {
       id: 'n-2',
       role: 'user',
@@ -655,7 +666,9 @@ test('v2 架构全链路: 读端4道防线、双层强关联成对召回、潜�
       { ...makeRealCtx('sess-v2-b'), messages: [newSessMsg2], signal: { aborted: false } },
       async () => ({ kind: 'enter', messages: [newSessMsg2] })
     );
-    assert.equal(newDec2.messages.length, 1, '4 轮冷却期内不得重复刷屏已注入的相同记忆');
+    const recalledText2 = newDec2.messages[1]?.content?.[0]?.text || '';
+    assert.ok(!recalledText2.includes('热燕麦拿铁') && !recalledText2.includes('相关历史记忆') && !recalledText2.includes('相关关键事实'), '4 轮冷却期内不得重复刷屏已注入的相同记忆与事实');
+    assert.ok(recalledText2.includes('<presence_anchor>'), '默认 every_turn 模式下每轮实质对话应持续附带极简近端轻锚定');
 
     // 5) Open Loops 手动闭环 RPC + DreamEngine 真实宿主 LLM 调用验证
     const loops = await callFetchRpc(route, 'openLoops:list', {});
@@ -715,6 +728,7 @@ test('DSH Client 产物 (lib/client.js): meta.stylesheets、HOC 透传 children�
   for (const selector of [
     '.plm-root[data-plm-theme="dark"] .plm-graph-wrap',
     '.plm-dsh-popover[data-plm-theme="dark"]',
+    '.plm-personality-menu[data-plm-theme="dark"]',
     '.plm-modal-backdrop[data-plm-theme="dark"] .plm-imp',
     '.plm-modal-backdrop[data-plm-theme="dark"] .plm-org-modal',
     '.plm-root[data-plm-theme="dark"] .plm-md-link',

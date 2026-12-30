@@ -3,6 +3,10 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 
+import { buildPresenceAnchor, compileDirectPersonaBody, readCardExtras, renderIdentityMacros } from './persona-card.mjs';
+import { buildConstantLoreBlock, buildScenarioBlock, buildUserPersonaBlock } from './identity.mjs';
+import { evaluateLorebook, readLorebook } from './lorebook.mjs';
+
 const MAX_FILE_CHARS = 20000;
 
 /**
@@ -113,6 +117,7 @@ export function classifyLinkMeta(relPath = '') {
   if (lower.startsWith('reference/episodes/')) return { kind: 'episode', color: '#b45309' };
   if (lower.startsWith('reference/topics/')) return { kind: 'topic', color: '#15803d' };
   if (lower.startsWith('relationship/')) return { kind: 'relationship', color: '#be123c' };
+  if (lower.startsWith('self/')) return { kind: 'self', color: '#0e7490' };
   if (lower.startsWith('timeline/')) return { kind: 'timeline', color: '#a16207' };
   if (lower.startsWith('reference/sources/')) return { kind: 'source', color: '#64748b' };
   if (lower.startsWith('archive/')) return { kind: 'archive', color: '#78716c' };
@@ -379,6 +384,7 @@ export class MemFsRepo {
         '- [关于用户](human.md) — 用户背景、偏好、长期目标与重要约定',
         '',
         '## 外部记忆（按需分类存放）',
+        '- `self/` — 角色自己的写实日常切片、观点演进与个人生活连续性',
         '- `projects/` — 长期项目、架构决策与阶段进展',
         '- `reference/` — 人物关系、偏好细则与知识笔记',
         '- `archive/` — 历史对话总结与阶段归档',
@@ -1079,27 +1085,74 @@ export class MemFsRepo {
    */
   compileFrozenSystemPrefix({
     systemInstructions = '',
+    identityFrame = '',
+    runtimeProtocol = '',
     skillsSummary = '',
     mcpSummary = '',
     agentName = this.agentName,
   } = {}) {
     const files = this.listFiles({ includeAssets: false });
-    const coreFiles = files.filter((f) => f.tier === 'core');
+    const coreOrder = (p) => {
+      const lower = p.toLowerCase();
+      if (lower === 'persona.md') return 0;
+      if (lower === 'human.md') return 1;
+      if (lower === 'style.md') return 2;
+      if (lower === 'memory.md') return 4;
+      return 3;
+    };
+    const coreFiles = files
+      .filter((f) => f.tier === 'core')
+      .sort((a, b) => coreOrder(a.path) - coreOrder(b.path) || a.path.localeCompare(b.path));
     const externalFiles = files.filter((f) => f.tier === 'external');
 
-    const baseInstruction =
+    const resolvedIdentity =
+      identityFrame.trim() ||
       systemInstructions.trim() ||
       `你是 ${agentName}，运行在 Palimpsest 本地记忆框架上的智能体。你拥有持久化、Git 版本化的 Markdown 长期记忆与三路混合检索引擎。回答问题时，请优先基于真实记忆与工具结果，严禁编造不存在的经历或文件。`;
+    const resolvedProtocol = runtimeProtocol.trim();
+
+    const extras = readCardExtras(this);
+    const lorebook = readLorebook(this);
+    const macros = {
+      charName: agentName,
+      userName: extras.userPersona?.name || '',
+    };
+    const loreEval = evaluateLorebook(lorebook, [], { macros });
 
     const identityCore = [];
-    const coreBlocks = coreFiles.map((f) => {
-      const content = fs.readFileSync(path.join(this.memoryDir, f.path), 'utf8').trim();
+    let personaRaw = '';
+    const memoryOnlyCoreBlocks = [];
+    for (const f of coreFiles) {
+      const rawContent = fs.readFileSync(path.join(this.memoryDir, f.path), 'utf8').trim();
+      const lower = f.path.toLowerCase();
+      const content = /^(persona|style)\.md$/i.test(f.path)
+        ? renderIdentityMacros(rawContent, macros)
+        : rawContent;
+      if (lower === 'persona.md') {
+        personaRaw = rawContent;
+      }
       if (/^(persona|human|style)\.md$/i.test(f.path) && !f.meta?.sensitive) {
         const snippet = parseFrontmatter(content).body.trim();
-        if (snippet) identityCore.push({path:f.path,snippet});
+        if (snippet) identityCore.push({ path: f.path, snippet });
       }
-      return `<memory_file path="${f.path}" chars="${f.chars}">\n${content}\n</memory_file>`;
+      // 关键：persona.md 彻底脱壳升格进高位 <identity_frame> 本体，不再作为 <memory_file> 文档堆在 <core_memory> 里
+      if (lower !== 'persona.md') {
+        memoryOnlyCoreBlocks.push(`<memory_file path="${f.path}" chars="${content.length}">\n${content}\n</memory_file>`);
+      }
+    }
+
+    const directPersona = compileDirectPersonaBody(personaRaw, agentName, { macros });
+    const identityFrameBody = directPersona.identityBody
+      ? `${resolvedIdentity}\n\n【你的真实身份与性情（直接内化，而非外挂文档）】\n${directPersona.identityBody}`
+      : resolvedIdentity;
+
+    const presenceAnchor = buildPresenceAnchor(personaRaw, agentName, {
+      macros,
+      postHistoryInstructions: extras.postHistoryInstructions,
     });
+    const userPersonaBlock = buildUserPersonaBlock(extras.userPersona, macros);
+    const scenarioBlock = buildScenarioBlock(extras.scenario, macros);
+    const constantLoreBlock = buildConstantLoreBlock(loreEval.constantEntries);
 
     // 过滤机器导入日志与原始切片目录，避免无关元数据膨胀 System Prompt
     const indexableExternal = externalFiles.filter(
@@ -1137,32 +1190,70 @@ export class MemFsRepo {
       }
     }
 
-    const stableSections = [
-      `<system_instructions>\n${baseInstruction}\n</system_instructions>`,
-      `<core_memory>\n${coreBlocks.join('\n\n')}\n</core_memory>`,
-      `<memory_index_tree>\n以下为外部按需记忆目录树（可用 palimpsest_memory_search / palimpsest_memory_read 按需深入）：\n${treeLines.join('\n') || '(空)'}\n</memory_index_tree>`,
-    ];
+    // 槽位 1（高位 order: 10）：脱壳后的纯粹第一人称人格本体 + 语态示范 + 我的身份 + 情景 + 常驻世界书
+    const identitySections = [`<identity_frame>\n${identityFrameBody}\n</identity_frame>`];
+    if (directPersona.voiceCalibration) identitySections.push(directPersona.voiceCalibration);
+    if (userPersonaBlock) identitySections.push(userPersonaBlock);
+    if (scenarioBlock) identitySections.push(scenarioBlock);
+    if (constantLoreBlock) identitySections.push(constantLoreBlock);
+    const identityPrefix = identitySections.join('\n\n');
+
+    // 槽位 2（常规 order: 260）：客观核心记忆档案（human.md / MEMORY.md）+ 记忆检索与工具运行协议 + 目录树
+    const memorySections = [];
+    if (memoryOnlyCoreBlocks.length > 0) {
+      memorySections.push(`<core_memory>\n${memoryOnlyCoreBlocks.join('\n\n')}\n</core_memory>`);
+    }
+    if (resolvedProtocol) {
+      memorySections.push(`<memory_runtime_protocol>\n${resolvedProtocol}\n</memory_runtime_protocol>`);
+    }
+    memorySections.push(
+      `<memory_index_tree>\n以下为外部按需记忆目录树（可用 palimpsest_memory_search / palimpsest_memory_read 按需深入）：\n${treeLines.join('\n') || '(空)'}\n</memory_index_tree>`
+    );
     if (skillsSummary) {
-      stableSections.push(`<available_skills>\n${skillsSummary}\n</available_skills>`);
+      memorySections.push(`<available_skills>\n${skillsSummary}\n</available_skills>`);
     }
     if (mcpSummary) {
-      stableSections.push(`<mcp_tools>\n${mcpSummary}\n</mcp_tools>`);
+      memorySections.push(`<mcp_tools>\n${mcpSummary}\n</mcp_tools>`);
     }
+    const memoryPrefix = memorySections.join('\n\n');
 
-    const stablePrefix = stableSections.join('\n\n');
+    const stablePrefix = [identityPrefix, memoryPrefix].filter(Boolean).join('\n\n');
     const prefixHash = crypto.createHash('sha1').update(stablePrefix).digest('hex');
 
     const breakdown = {
-      systemInstructionsTokens: estimateTokens(baseInstruction),
-      coreMemoryTokens: estimateTokens(coreBlocks.join('\n\n')),
+      systemInstructionsTokens: estimateTokens(identityFrameBody) + estimateTokens(resolvedProtocol),
+      voiceCalibrationTokens: estimateTokens(directPersona.voiceCalibration),
+      coreMemoryTokens: estimateTokens(memoryOnlyCoreBlocks.join('\n\n')),
+      userPersonaTokens: estimateTokens(userPersonaBlock),
+      scenarioTokens: estimateTokens(scenarioBlock),
+      constantLoreTokens: estimateTokens(constantLoreBlock),
       indexTreeTokens: estimateTokens(treeLines.join('\n')),
       skillsTokens: estimateTokens(skillsSummary),
+      totalIdentityTokens: estimateTokens(identityPrefix),
+      totalMemoryTokens: estimateTokens(memoryPrefix),
       totalSystemTokens: estimateTokens(stablePrefix),
       coreFilesCount: coreFiles.length,
       externalFilesCount: externalFiles.length,
+      constantLoreCount: loreEval.constantEntries.length,
     };
 
-    return { stablePrefix, prefixHash, breakdown, identityCore };
+    return {
+      stablePrefix,
+      identityPrefix,
+      memoryPrefix,
+      prefixHash,
+      breakdown,
+      identityCore,
+      presenceAnchor,
+      directIdentityBody: directPersona.identityBody,
+      voiceCalibration: directPersona.voiceCalibration,
+      extras,
+      lorebook,
+      constantLoreEntries: loreEval.constantEntries,
+      userPersonaBlock,
+      scenarioBlock,
+      constantLoreBlock,
+    };
   }
 
   /**

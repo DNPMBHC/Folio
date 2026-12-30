@@ -1294,11 +1294,14 @@ test('多线程多阶段记忆整理：自适应并发、完整时间轴、分�
       '早期沟通特征档案应被 HybridMemoryIndex 检索召回'
     );
 
-    // 验证当 persona.md 已有内容后，通过根因诊疗演进时会自动将旧人设归档到 archive/persona-history/ 且可检索！
+    // 验证当 persona.md 已有内容后，通过根因诊疗默认生成待审提案（不静默覆写），批准后自动归档旧人设到 archive/persona-history/ 且可检索！
     await runtime.manager.addFeedback(inst.meta.id,{issue:'聊天太急', evidenceSnapshot:{recalled:[{path:'persona.md',snippet:'干脆切入重点'}]}});
-    const auditRes = await runtime.handleRpc('curator:runAudit', {
+    const auditProposal = await runtime.handleRpc('curator:runAudit', {
       userNote: '最近聊天希望更松弛一点',
     });
+    assert.equal(auditProposal.status, 'pending_review', '默认应生成待审提案，绝不静默落盘');
+    assert.equal(auditProposal.writtenFiles.length, 0, '未审阅批准前不应改动文件');
+    const auditRes = await runtime.handleRpc('curator:applyAuditReport', { reportId: auditProposal.id });
     assert.ok(auditRes.archivedSnapshots.length === 1, '更新已有 persona.md 时应自动归档旧人设快照');
     assert.ok(auditRes.archivedSnapshots[0].startsWith('archive/persona-history/persona-'));
     const personaRecall = await inst.index.search('历史人设 干脆切入重点', { topK: 5, strictMode: false });

@@ -1,4 +1,24 @@
-import { identityInstructions } from './identity.mjs';
+import { buildAuthorNoteBlock, identityInstructions, memoryRuntimeProtocol } from './identity.mjs';
+import {
+  appendDialogueExemplar,
+  buildPresenceAnchor,
+  classifyTurnIntent,
+  detectAssistantSlop,
+  detectFrictionSignal,
+  extractRecentSelfLife,
+  formatTemporalContext,
+  inspectIdentityProfile,
+  readCardExtras,
+  renderIdentityMacros,
+  writeCardExtras,
+} from './persona-card.mjs';
+import {
+  estimateLoreTokens,
+  evaluateLorebook,
+  formatMatchedLoreBlock,
+  readLorebook,
+} from './lorebook.mjs';
+import { reflectIdentityGrowth } from './identity-growth.mjs';
 import { TurnHistory, recent, hasEvidence } from './turn-history.mjs';
 /**
  * Palimpsest 多记忆体注册表与会话状态管理器（MemoryBodyManager）
@@ -15,13 +35,13 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import { MemFsRepo, serializeFrontmatter } from './fs-repo.mjs';
+import { MemFsRepo, parseFrontmatter, serializeFrontmatter } from './fs-repo.mjs';
 import { HybridMemoryIndex, MEMORY_STOPWORDS } from './hybrid-index.mjs';
 import { TemporalFactsStore } from './temporal-facts.mjs';
 import { recoverImportPublications } from './import-publisher.mjs';
 import { DreamEngine } from './dream-engine.mjs';
 import { createHostDreamModelCaller, isTrivialChatter, runMicroScribe } from './micro-scribe.mjs';
-import { listAuditReports, runRootCausePersonaAudit } from './curator-engine.mjs';
+import { callStatelessWorkModel, listAuditReports, runRootCausePersonaAudit } from './curator-engine.mjs';
 
 const REFERENTIAL_RE = /(它|他|她|那个|这个|刚才|上次|那件事|后来|然后呢|展开说说|继续讲|怎么样了|结果呢)/;
 
@@ -175,11 +195,14 @@ export class MemoryBodyManager {
     // 潜意识微沉淀并发互斥锁 & 最近记录
     this.microScribeInFlight = new Set();
     this.autoPersonaAuditInFlight = new Set();
+    this.autoIdentityGrowthInFlight = new Set();
     this.lastScribeByBody = new Map();
     this.scribeDebounceMs = Number(options.scribeDebounceMs ?? 15000);
     // 若显式传入 autoDreamScribeThreshold（如单测）则优先使用；否则与用户配置的 autoDreamStepInterval 联动
     this.autoDreamScribeThreshold =
       options.autoDreamScribeThreshold !== undefined ? Number(options.autoDreamScribeThreshold) : null;
+    this.autoIdentityGrowthThreshold =
+      options.autoIdentityGrowthThreshold !== undefined ? Number(options.autoIdentityGrowthThreshold) : null;
     // 宿主服务提供者与日志（由 PalimpsestRuntime 绑定，供后台微沉淀与深层梦境调用真实 LLM）
     this.hostServicesProvider = typeof options.hostServicesProvider === 'function' ? options.hostServicesProvider : null;
     this.logger = options.logger || null;
@@ -234,6 +257,11 @@ export class MemoryBodyManager {
         prefetchTokenBudget: Number(existing.prefetchTokenBudget ?? 24000),
         autoDreamStepInterval: Number(existing.autoDreamStepInterval ?? 12),
         personaAuditThreshold: Number(existing.personaAuditThreshold ?? 3),
+        autoIdentityGrowthInterval: Number(existing.autoIdentityGrowthInterval ?? 12),
+        presenceAnchorMode: ['every_turn', 'periodic', 'friction_only'].includes(existing.presenceAnchorMode)
+          ? existing.presenceAnchorMode
+          : 'every_turn',
+        customCurationRules: typeof existing.customCurationRules === 'string' ? existing.customCurationRules.slice(0, 1500) : '',
         bodies,
       };
       if (migrated) writeJsonAtomic(this.registryPath, reg);
@@ -256,6 +284,13 @@ export class MemoryBodyManager {
       prefetchTokenBudget: Number(options.prefetchTokenBudget ?? legacy.prefetchTokenBudget ?? 24000),
       autoDreamStepInterval: Number(options.dreamAutoStepInterval ?? legacy.dreamAutoStepInterval ?? 12),
       personaAuditThreshold: Number(options.personaAuditThreshold ?? legacy.personaAuditThreshold ?? 3),
+      autoIdentityGrowthInterval: Number(options.autoIdentityGrowthInterval ?? legacy.autoIdentityGrowthInterval ?? 12),
+      presenceAnchorMode: ['every_turn', 'periodic', 'friction_only'].includes(options.presenceAnchorMode || legacy.presenceAnchorMode)
+        ? (options.presenceAnchorMode || legacy.presenceAnchorMode)
+        : 'every_turn',
+      customCurationRules: typeof (options.customCurationRules ?? legacy.customCurationRules) === 'string'
+        ? String(options.customCurationRules ?? legacy.customCurationRules).slice(0, 1500)
+        : '',
       bodies: [
         {
           id: 'default',
@@ -408,6 +443,7 @@ export class MemoryBodyManager {
       transcripts: [],
       sessionTranscripts: new Map(),
       microScribeCountSinceDream: 0,
+      microScribeCountSinceGrowth: 0,
     };
     this.instances.set(meta.id, inst);
     return inst;
@@ -484,7 +520,7 @@ export class MemoryBodyManager {
       return {...rest,turnId:evidenceSnapshot.id};
     }));
 
-    // 每个记忆体同时只运行一个后台修复任务。
+    // 累计反馈达到阈值时，在后台自动生成待审核（proposal）根因诊断报告，绝不静默改写文件。
     const threshold = Number(this.config.personaAuditThreshold ?? 3);
     const pendingItems = (await this.listFeedback(inst.meta.id)).filter(f =>
       hasEvidence(f.evidenceSnapshot) && f.evidenceSnapshot.sessionId === snapshot?.sessionId);
@@ -501,15 +537,10 @@ export class MemoryBodyManager {
               bodyInstance: inst,
               feedbackItems: pendingItems,
               reportsFile: this._auditReportsFile(inst),
-              applyMode: 'repair',
+              applyMode: 'proposal',
               trigger: 'auto_threshold',
             })
           )
-          .then(async report => {
-            if (!report.writtenFiles.length) return;
-            this.refreshAfterRepair(inst.meta.id, { summary: '已修复人设记忆', paths: report.writtenFiles });
-            if (report.resolvedFeedbackCount) await this.resolveFeedback(inst.meta.id, report.feedbackIds);
-          })
           .catch((err) => {
             this.logger?.warn?.('[palimpsest] 攒满反馈自动根因诊疗失败:', err?.message || err);
           })
@@ -561,7 +592,7 @@ export class MemoryBodyManager {
     });
   }
 
-  async createBody({ name, tagline = '', personaPrompt = '', color = '', agentUid = '', preferredId = '', createdAt = '' } = {}) {
+  async createBody({ name, tagline = '', personaPrompt = '', userName = '', color = '', agentUid = '', preferredId = '', createdAt = '' } = {}) {
     const cleanName = String(name || '').trim();
     if (!cleanName) throw new Error('记忆体名称不能为空');
 
@@ -589,18 +620,46 @@ export class MemoryBodyManager {
     this._saveRegistry();
 
     const inst = await this.getBodyInstance(id);
-    if (personaPrompt && String(personaPrompt).trim()) {
-      const content = serializeFrontmatter(
-        {
+    const trimmedPersona = String(personaPrompt || '').trim();
+    if (trimmedPersona) {
+      let content = '';
+      const parsed = parseFrontmatter(trimmedPersona);
+      if (parsed.hasFrontmatter) {
+        const mergedMeta = {
           name: 'persona',
-          description: meta.tagline,
-          limit: 6000,
-        },
-        `# ${meta.name}\n\n${String(personaPrompt).trim()}\n`
-      );
+          description: meta.tagline || parsed.meta?.description || '',
+          limit: parsed.meta?.limit || 6000,
+          ...parsed.meta,
+        };
+        if (!mergedMeta.name) mergedMeta.name = 'persona';
+        if (!mergedMeta.limit) mergedMeta.limit = 6000;
+        content = serializeFrontmatter(mergedMeta, parsed.body);
+      } else {
+        const bodyText = /^#\s+/.test(trimmedPersona)
+          ? `${trimmedPersona}\n`
+          : `# ${meta.name}\n\n${trimmedPersona}\n`;
+        content = serializeFrontmatter(
+          {
+            name: 'persona',
+            description: meta.tagline,
+            limit: 6000,
+          },
+          bodyText
+        );
+      }
       await inst.repo.withWriteLock(async () => {
         inst.repo.writeFile('persona.md', content, { commitMessage: `init: 设定记忆体 ${meta.name} 初始人格` });
         await inst.index.syncFromRepo(inst.repo);
+      });
+    }
+    const cleanUserName = String(userName || '').trim();
+    if (cleanUserName) {
+      await inst.repo.withWriteLock(async () => {
+        writeCardExtras(
+          inst.repo,
+          { userPersona: { name: cleanUserName } },
+          { commitMessage: `init: 设定 ${meta.name} 对用户的初始称呼` }
+        );
       });
     }
 
@@ -750,6 +809,15 @@ export class MemoryBodyManager {
     if (Number.isFinite(Number(patch.personaAuditThreshold))) {
       this.config.personaAuditThreshold = Math.max(0, Math.floor(Number(patch.personaAuditThreshold)));
     }
+    if (Number.isFinite(Number(patch.autoIdentityGrowthInterval))) {
+      this.config.autoIdentityGrowthInterval = Math.max(0, Math.floor(Number(patch.autoIdentityGrowthInterval)));
+    }
+    if (['every_turn', 'periodic', 'friction_only'].includes(patch.presenceAnchorMode)) {
+      this.config.presenceAnchorMode = patch.presenceAnchorMode;
+    }
+    if (typeof patch.customCurationRules === 'string') {
+      this.config.customCurationRules = patch.customCurationRules.trim().slice(0, 1500);
+    }
     this._saveRegistry();
     return this.getOverview();
   }
@@ -767,6 +835,7 @@ export class MemoryBodyManager {
       mode: current.mode,
       bodyId: current.bodyId,
       locked: true,
+      ...(saved?.authorNote ? { authorNote: saved.authorNote } : {}),
       updatedAt: Date.now(),
     });
     this._saveSessions();
@@ -797,6 +866,7 @@ export class MemoryBodyManager {
       bodyName: body?.name || null,
       bodyColor: body?.color || null,
       bodyTagline: body?.tagline || null,
+      authorNote: typeof saved?.authorNote === 'string' ? saved.authorNote : '',
       lastRecall:
         lastRecall && lastRecall.bodyId === body?.id
           ? {
@@ -804,6 +874,10 @@ export class MemoryBodyManager {
               elapsedMs: lastRecall.elapsedMs,
               hitsCount: lastRecall.results.length,
               factsCount: lastRecall.facts.length,
+              loreHitsCount: lastRecall.loreHitsCount || 0,
+              loreHits: lastRecall.loreHits || [],
+              driftCorrected: Boolean(lastRecall.driftCorrected),
+              driftLabels: lastRecall.driftLabels || [],
               results: lastRecall.results,
               facts: lastRecall.facts,
               at: lastRecall.at,
@@ -815,9 +889,30 @@ export class MemoryBodyManager {
   async setSessionState(sessionId, patch = {}) {
     const sid = String(sessionId || '__default__');
     const current = this.getSessionState(sid);
-    if (current.locked) {
+    const hasAuthorNotePatch = typeof patch.authorNote === 'string';
+    const wantsIdentityChange =
+      (patch.mode !== undefined && patch.mode !== current.mode) ||
+      (patch.bodyId !== undefined && patch.bodyId !== current.bodyId);
+
+    if (current.locked && wantsIdentityChange) {
       throw new Error('当前对话已开始，无法切换记忆 AI 或更改为无记忆，请新建对话后再选择。');
     }
+
+    // 已锁定会话仅更新会话级场景便签（Author's Note），不改动记忆体绑定与已冻结前缀
+    if (current.locked && hasAuthorNotePatch) {
+      const saved = this.sessionBindings.get(sid) || {};
+      this.sessionBindings.set(sid, {
+        ...saved,
+        mode: current.mode,
+        bodyId: current.bodyId,
+        locked: true,
+        authorNote: patch.authorNote.trim().slice(0, 1200),
+        updatedAt: Date.now(),
+      });
+      this._saveSessions();
+      return this.getSessionState(sid);
+    }
+
     const nextMode = patch.mode === 'stateless' ? 'stateless' : patch.mode === 'body' ? 'body' : current.mode;
     const nextBodyId =
       nextMode === 'stateless'
@@ -825,11 +920,15 @@ export class MemoryBodyManager {
         : patch.bodyId && this.config.bodies.some((b) => b.id === patch.bodyId)
           ? patch.bodyId
           : current.bodyId || this.config.defaultBodyId;
+    const nextAuthorNote = hasAuthorNotePatch
+      ? patch.authorNote.trim().slice(0, 1200)
+      : current.authorNote || '';
 
     const record = {
       mode: nextMode,
       bodyId: nextBodyId,
       locked: false,
+      ...(nextAuthorNote ? { authorNote: nextAuthorNote } : {}),
       updatedAt: Date.now(),
     };
     this.sessionBindings.set(sid, record);
@@ -868,9 +967,21 @@ export class MemoryBodyManager {
         chunks: new Map(),
         facts: new Map(),
         openLoopsInjected: false,
+        temporalInjected: false,
+        lastTemporalAt: 0,
+        lastAnchorTurn: -999,
+        lastIntent: 'casual',
+        driftLabels: [],
       });
     }
     return this.recallCooldownBySession.get(sid);
+  }
+
+  invalidateFrozenPrefix(bodyId) {
+    if (!bodyId) return;
+    for (const [sid, frozen] of this.frozenPrefixBySession.entries()) {
+      if (frozen?.bodyId === bodyId) this.frozenPrefixBySession.delete(sid);
+    }
   }
 
   /**
@@ -927,41 +1038,95 @@ export class MemoryBodyManager {
   }
 
   buildSystemFrameworkInstructions(agentName = '记忆助手') {
-    return [
-      identityInstructions(agentName),
-      '请保持自然、真诚与记忆连续性，优先依据下方核心记忆、目录索引与每轮自动关联的相关记忆作答。',
-      '涉及人物、偏好、过往经历、承诺或时间线时，先复用当前对话中已读的原文和搜索结果。自动预取只是线索。证据缺失、矛盾或不完整时，在回复前主动调用 palimpsest_memory_search，按人物别名、事件和时间分别查，使用 offset 翻页，用 palimpsest_memory_read 阅读命中附近的上下文和关联文档。直到足以回答或没有新证据。不要重复查询已有且未变化的证据。上下文压缩或记忆更新后可重新取回。查不到就说明缺口。',
-      '【写记忆松绑】：日常对话中流露的生活细节、人际关系、情绪时刻与未完挂念会由后台潜意识引擎自动沉淀，你无需在正常聊天中频繁调用写文件工具，请专注自然对话本身；用户明确要求时再主动写入。',
-      '【情感分寸感（Silent Grounding）】：记忆是你自然了解用户的底色，而不是炫耀或审讯档案——请将记住的细节自然融入关心与接话，不要生硬地报日期、文件路径或背诵档案，更不要在无关的轻松场合突兀揭开用户未主动提及的脆弱往事。',
-      '【风格反馈原则】：如果用户在对话中表达“这样说话我不舒服 / 太说教 / 语气太硬”等风格或情感反馈，请先自然顺应调整当下回复，并调用 `palimpsest_record_feedback` 记录这条反馈与语境——切勿直接往 `persona.md` 里追加“不要做 XX”的禁令补丁（后续将由客观整理 AI 从根因上为人设松绑）。',
-    ].join('\n');
+    return [identityInstructions(agentName), memoryRuntimeProtocol()].join('\n\n');
   }
 
-  /**
-   * 为指定会话渲染冻结核心记忆前缀（无记忆模式返回空字符串，0 Token 注入）
-   * 同一会话内字节级冻结，确保 KV Prefix Cache 命中率最大化；中途写入通过 <memory_delta> 增量同步。
-   */
-  renderFrozenSystemSectionForSession(sessionId) {
+  _ensureFrozenPrefix(sessionId) {
     const sid = String(sessionId || '__default__');
     const inst = this.getLoadedBodyForSessionSync(sid);
-    if (!inst) return '';
+    if (!inst) return null;
 
     const cached = this.frozenPrefixBySession.get(sid);
     if (cached && cached.bodyId === inst.meta.id) {
-      return cached.prefix;
+      return cached;
     }
 
-    const { stablePrefix, prefixHash, identityCore } = inst.repo.compileFrozenSystemPrefix({
-      systemInstructions: this.buildSystemFrameworkInstructions(inst.meta.name),
+    const extras = readCardExtras(inst.repo);
+    const macros = { charName: inst.meta.name, userName: extras.userPersona?.name || '' };
+    const compiled = inst.repo.compileFrozenSystemPrefix({
+      identityFrame: identityInstructions(inst.meta.name, {
+        userName: extras.userPersona?.name || '',
+        systemPromptOverride: extras.systemPromptOverride || '',
+        macros,
+      }),
+      runtimeProtocol: memoryRuntimeProtocol(),
       agentName: inst.meta.name,
     });
-    this.frozenPrefixBySession.set(sid, {
+    const entry = {
       bodyId: inst.meta.id,
-      prefix: stablePrefix,
-      hash: prefixHash, identityCore,
+      prefix: compiled.stablePrefix,
+      identityPrefix: compiled.identityPrefix,
+      memoryPrefix: compiled.memoryPrefix,
+      hash: compiled.prefixHash,
+      identityCore: compiled.identityCore,
+      presenceAnchor: compiled.presenceAnchor,
       frozenAt: Date.now(),
-    });
-    return stablePrefix;
+    };
+    this.frozenPrefixBySession.set(sid, entry);
+    return entry;
+  }
+
+  /**
+   * 槽位 1（高位 order: 10）：脱壳后的纯粹第一人称人格本体 + 语态示范 + 我的身份 + 情景 + 常驻世界书
+   */
+  renderFrozenIdentitySectionForSession(sessionId) {
+    return this._ensureFrozenPrefix(sessionId)?.identityPrefix || '';
+  }
+
+  /**
+   * 槽位 2（常规 order: 260）：核心客观记忆档案（human.md / MEMORY.md）+ 记忆运行协议 + 外部目录树
+   */
+  renderFrozenMemorySectionForSession(sessionId) {
+    return this._ensureFrozenPrefix(sessionId)?.memoryPrefix || '';
+  }
+
+  /**
+   * 兼容完整合并视图（高位身份层 + 常规记忆层，同一会话内字节级冻结）
+   */
+  renderFrozenSystemSectionForSession(sessionId) {
+    return this._ensureFrozenPrefix(sessionId)?.prefix || '';
+  }
+
+  _resolvePresenceAnchor(
+    sessionId,
+    inst,
+    { frictionDetected = false, includeExemplar = false, intent = 'casual', driftLabels = [], extras = null, macros = null } = {}
+  ) {
+    const sid = String(sessionId || '__default__');
+    if (!frictionDetected && !includeExemplar && (!driftLabels || driftLabels.length === 0) && intent === 'casual' && !extras && !macros) {
+      const cached = this.frozenPrefixBySession?.get?.(sid);
+      if (cached && cached.bodyId === inst?.meta?.id) {
+        return cached.presenceAnchor || '';
+      }
+    }
+    try {
+      const cardExtras = extras || readCardExtras(inst?.repo);
+      const ctxMacros = macros || {
+        charName: inst?.meta?.name || '',
+        userName: cardExtras?.userPersona?.name || '',
+      };
+      const raw = inst?.repo?.readFile?.('persona.md', { resolveLinks: false })?.raw || '';
+      return buildPresenceAnchor(raw, inst?.meta?.name || '', {
+        macros: ctxMacros,
+        postHistoryInstructions: cardExtras?.postHistoryInstructions || '',
+        frictionDetected,
+        includeExemplar,
+        intent,
+        driftLabels,
+      });
+    } catch {
+      return '';
+    }
   }
 
   /**
@@ -1009,7 +1174,7 @@ export class MemoryBodyManager {
     const deltaBlock = this._consumePendingDeltas(st.sessionId);
     if (deltaBlock) parts.push(deltaBlock);
 
-    // 新会话第 1 轮：轻量附带最多 3 条活跃的蔡格尼克未完挂念（Open Loops）
+    // 新会话第 1 轮：轻量附带最多 3 条活跃未完挂念（Open Loops）与 1~2 条角色近期写实日常（<self_recent>）
     if (!cooldown.openLoopsInjected) {
       cooldown.openLoopsInjected = true;
       const openLoops = inst.facts.listOpenLoops({ status: 'open', limit: 3 });
@@ -1025,19 +1190,127 @@ export class MemoryBodyManager {
             `\n</open_loops>`
         );
       }
+      try {
+        const selfLifeRaw = inst.repo?.readFile?.('self/life.md', { resolveLinks: false })?.raw || '';
+        const recentSelf = extractRecentSelfLife(selfLifeRaw, 2);
+        if (recentSelf.length > 0) {
+          parts.push(
+            `<self_recent>\n以下是你近期自己的写实日常切片（仅在日常闲聊语境契合时自然带过，不必强行提起，聊正事或工具任务时直接忽略）：\n` +
+              recentSelf.map((item) => `- ${item}`).join('\n') +
+              `\n</self_recent>`
+          );
+        }
+      } catch {
+        // self/life.md is optional
+      }
     }
 
-    // 防线 0：尊重用户全局关闭自动预取（autoPrefetch === false 时仅交付增量变更与首轮未完挂念）
-    if (this.config.autoPrefetch === false) {
+    // 防线 1：纯寒暄/极短确认直接跳过检索，绝不硬凑噪声（也不塞多余近端锚点）
+    const effectiveQuery = expandReferentialQuery(q, sessLog.turns);
+    const explicitRecall = /记得|记忆|以前|之前|上次|曾经|回忆|提过|说过|后来|还记|remember|last time/i.test(q) || effectiveQuery !== q;
+    const isTrivial = !explicitRecall && !(previousReads.length && /^继续[？?。！!]*$/.test(q)) && isTrivialChatter(q);
+    if (isTrivial) {
       return parts.join('\n\n');
     }
 
-    // 防线 1：纯寒暄/极短确认直接跳过检索，绝不硬凑噪声
-    const effectiveQuery = expandReferentialQuery(q, sessLog.turns);
-    const explicitRecall = /记得|记忆|以前|之前|上次|曾经|回忆|提过|说过|后来|还记|remember|last time/i.test(q) || effectiveQuery !== q;
-    if (!explicitRecall && !(previousReads.length && /^继续[？?。！!]*$/.test(q)) && isTrivialChatter(q)) {
-      const combinedOnly = parts.join('\n\n');
-      return combinedOnly;
+    const nowDate = new Date();
+    const cardExtras = readCardExtras(inst.repo);
+    const prevTurnTs = inst.transcripts.length >= 2 ? inst.transcripts[inst.transcripts.length - 2]?.timestamp : '';
+    const macros = {
+      charName: inst.meta.name,
+      userName: cardExtras.userPersona?.name || '',
+      now: nowDate,
+      lastTurnAt: prevTurnTs,
+    };
+
+    // 新会话首次实质对话或跨越 2 小时以上长间隔：轻量注入自然时间与离别间隔感知
+    const nowMs = nowDate.getTime();
+    if (!cooldown.temporalInjected || (cooldown.lastTemporalAt > 0 && nowMs - cooldown.lastTemporalAt >= 2 * 3600 * 1000)) {
+      cooldown.temporalInjected = true;
+      cooldown.lastTemporalAt = nowMs;
+      const temporalBlock = formatTemporalContext({
+        now: nowDate,
+        lastTurnAt: prevTurnTs,
+        userName: cardExtras.userPersona?.name || '',
+      });
+      if (temporalBlock) parts.push(temporalBlock);
+    }
+
+    // 确定性世界书（Lorebook）：0ms 扫描近期消息，命中关键词即精准注入（不依赖模糊检索，未命中 0 Token）
+    const lorebook = readLorebook(inst.repo);
+    const recentTextsForLore = sessLog.turns.slice(-lorebook.scanDepth).map((t) => t.text);
+    if (recentTextsForLore.length === 0) recentTextsForLore.push(q);
+    const loreEval = evaluateLorebook(lorebook, recentTextsForLore, { macros });
+    const loreBlock = formatMatchedLoreBlock(loreEval.matchedEntries);
+
+    // 场景便签（Author's Note）：优先本会话实时便签，其次角色默认便签
+    const activeAuthorNote = String(st.authorNote || cardExtras.defaultAuthorNote || '').trim();
+    const authorNoteBlock = buildAuthorNoteBlock(activeAuthorNote, macros);
+
+    // 持续近端心跳 + 情境活样本起手 + 漂移闭环自动拉回：
+    // - 默认 every_turn：每轮实质对话均轻锚定（纯寒暄已早返回 0 注入）；
+    // - 新会话首轮（isFirstAnchor）自动附带 1 段对口活样本定调；
+    // - 检测到上轮 AI 回复出现内置性格复发（pendingDriftLabels）或本轮有情绪摩擦/低落倾诉时，自动打破冷却并在近端带入最对口活样本拉回语态！
+    const COOLDOWN_TURNS = 4;
+    const anchorMode = this.config.presenceAnchorMode || 'every_turn';
+    const turnIntent = classifyTurnIntent(q);
+    cooldown.lastIntent = turnIntent;
+    const pendingDriftLabels = Array.isArray(cooldown.driftLabels) && cooldown.driftLabels.length > 0
+      ? [...cooldown.driftLabels]
+      : [];
+    cooldown.driftLabels = [];
+    const frictionDetected = detectFrictionSignal(q);
+    const isFirstAnchor = (cooldown.lastAnchorTurn ?? -999) < 0;
+    const shouldInjectAnchor =
+      anchorMode === 'every_turn' ||
+      frictionDetected ||
+      pendingDriftLabels.length > 0 ||
+      isFirstAnchor ||
+      (anchorMode === 'periodic' && (cooldown.turnIndex - (cooldown.lastAnchorTurn ?? -999) >= COOLDOWN_TURNS));
+    const includeExemplar = frictionDetected || pendingDriftLabels.length > 0 || isFirstAnchor;
+    const rawPresenceAnchor = shouldInjectAnchor && typeof this._resolvePresenceAnchor === 'function'
+      ? this._resolvePresenceAnchor(st.sessionId, inst, {
+          frictionDetected,
+          includeExemplar,
+          intent: turnIntent,
+          driftLabels: pendingDriftLabels,
+          extras: cardExtras,
+          macros,
+        })
+      : '';
+    const presenceAnchor = shouldInjectAnchor ? rawPresenceAnchor : '';
+
+    const loreHitsSummary = loreEval.matchedEntries.map((e) => ({
+      id: e.id,
+      name: e.name,
+      matchedKeys: e.matchedKeys || [],
+      snippet: String(e.renderedContent || e.content || '').slice(0, 140),
+    }));
+
+    // 防线 0：尊重用户全局关闭自动预取（autoPrefetch === false 时不检索外部记忆，仍交付世界书、便签与周期/破防/拉回锚点）
+    if (this.config.autoPrefetch === false) {
+      if (loreBlock) parts.push(loreBlock);
+      if (authorNoteBlock) parts.push(authorNoteBlock);
+      if (presenceAnchor) {
+        cooldown.lastAnchorTurn = cooldown.turnIndex;
+        parts.push(presenceAnchor);
+      }
+      const combinedNoPrefetch = parts.join('\n\n');
+      this.lastRecallBySession.set(st.sessionId, {
+        bodyId: inst.meta.id,
+        bodyName: inst.meta.name,
+        query: q,
+        text: combinedNoPrefetch,
+        elapsedMs: 0,
+        results: [],
+        facts: [],
+        loreHitsCount: loreHitsSummary.length,
+        loreHits: loreHitsSummary,
+        driftCorrected: pendingDriftLabels.length > 0,
+        driftLabels: pendingDriftLabels,
+        at: Date.now(),
+      });
+      return combinedNoPrefetch;
     }
 
     // Short continuations can use the preceding tool output already in the conversation.
@@ -1083,7 +1356,6 @@ export class MemoryBodyManager {
     if (generation !== inst.index._importGeneration) [searchRes, rawFacts] = await retrieve();
 
     // 防线 4：会话级 4 轮冷却去重（最近 4 轮内已完整注入且未修改的内容不重复刷屏）
-    const COOLDOWN_TURNS = 4;
     const freshResults = [];
     for (const r of searchRes.results) {
       const hashKey = r.contentHash || `${r.path}:${r.lineStart}:${r.lineEnd}`;
@@ -1131,10 +1403,20 @@ export class MemoryBodyManager {
       );
     }
 
+    if (loreBlock) {
+      parts.push(loreBlock);
+    }
     if (explicitRecall) {
       parts.push(searchRes.results.length || rawFacts.length
-        ? '请复用本轮或上文已读的相关片段。回答历史问题前核对时间和出处，证据不足时继续搜索并读取原文，仍不确定请明确说明。'
-        : '本轮预取没有找到相关证据。回答历史问题前请用记忆搜索工具换关键词核查，仍无证据时说明不确定，不要编造。');
+        ? '以上是脑海里刚浮现的相关片段，请先复用本轮或上文已读内容；若细节仍有缺口再静默核查原文，记不清的地方如实说明。'
+        : '本轮预取没有找到相关证据。回答历史问题前请用记忆搜索工具换关键词核查，仍无证据时自然说明记不清，不要编造。');
+    }
+    if (authorNoteBlock) {
+      parts.push(authorNoteBlock);
+    }
+    if (presenceAnchor) {
+      cooldown.lastAnchorTurn = cooldown.turnIndex;
+      parts.push(presenceAnchor);
     }
     const combined = parts.join('\n\n');
     this.lastRecallBySession.set(st.sessionId, {
@@ -1145,6 +1427,10 @@ export class MemoryBodyManager {
       elapsedMs: searchRes.debug.elapsedMs,
       results: freshResults,
       facts: freshFacts,
+      loreHitsCount: loreHitsSummary.length,
+      loreHits: loreHitsSummary,
+      driftCorrected: pendingDriftLabels.length > 0,
+      driftLabels: pendingDriftLabels,
       at: Date.now(),
     });
     cooldown.evidence.push(...freshResults.filter(r => !r.sensitive).map(({path, snippet}) => ({path, snippet})),
@@ -1180,6 +1466,11 @@ export class MemoryBodyManager {
     sessLog.nextSeq += 1;
     sessLog.turns.push({ seq: sessLog.nextSeq, role: 'assistant', text: clean.slice(0, 1200), msgId, at: ts });
     if (sessLog.turns.length > 80) sessLog.turns.shift();
+
+    // 0ms 本地漂移检测闭环：监测刚才回复是否滑向模型内置性格（自称AI/客服致歉/闲聊分点说教/机械收尾），下一轮自动拉回打断滚雪球
+    const cooldown = this._getOrCreateCooldown(st.sessionId);
+    const slop = detectAssistantSlop(clean, { userIntent: cooldown.lastIntent || 'casual' });
+    cooldown.driftLabels = slop.clean ? [] : slop.labels;
 
     sessLog.completedRecall = this.captureFeedbackSnapshot(inst, st.sessionId, true);
     try {
@@ -1244,6 +1535,7 @@ export class MemoryBodyManager {
           this.recordActivity(inst.meta.id, { paths: res.writtenPaths, kind: 'write', query: '潜意识微沉淀' });
         }
         inst.microScribeCountSinceDream += 1;
+        inst.microScribeCountSinceGrowth = (inst.microScribeCountSinceGrowth || 0) + 1;
         const effectiveDreamThreshold =
           this.autoDreamScribeThreshold !== null
             ? this.autoDreamScribeThreshold
@@ -1260,6 +1552,7 @@ export class MemoryBodyManager {
               inst.dream.runDream({
                 trigger: 'auto_scribe_threshold',
                 mergePolicy: this.config.defaultMergePolicy || 'auto',
+                customCurationRules: this.config.customCurationRules || '',
                 recentTranscripts: inst.transcripts,
                 callDreamModel,
               })
@@ -1267,6 +1560,43 @@ export class MemoryBodyManager {
             .catch((err) => {
               this.logger?.warn?.('[palimpsest] 自动深层梦境巩固失败:', err?.message || err);
             });
+        }
+
+        // 自适应虚拟身份正向成长提案（永不静默覆写 persona.md）：萌芽期满 5 次微沉淀凝聚初态，成熟期按配置周期低频观察
+        const configuredGrowthInterval =
+          this.autoIdentityGrowthThreshold !== null
+            ? this.autoIdentityGrowthThreshold
+            : Number(this.config.autoIdentityGrowthInterval ?? 12);
+        if (configuredGrowthInterval > 0 && !this.autoIdentityGrowthInFlight.has(inst.meta.id)) {
+          const profile = inspectIdentityProfile(inst.repo);
+          const effectiveGrowthThreshold = profile.needsUpgrade ? Math.min(5, configuredGrowthInterval) : configuredGrowthInterval;
+          if (inst.microScribeCountSinceGrowth >= effectiveGrowthThreshold) {
+            const existingReports = listAuditReports(this._auditReportsFile(inst));
+            const hasPendingGrowth = existingReports.some(
+              (r) => r.status === 'pending_review' && ['identity_growth', 'legacy_upgrade', 'core_format_upgrade'].includes(r.diagnosisType)
+            );
+            inst.microScribeCountSinceGrowth = 0;
+            if (!hasPendingGrowth) {
+              this.autoIdentityGrowthInFlight.add(inst.meta.id);
+              Promise.resolve()
+                .then(() =>
+                  reflectIdentityGrowth({
+                    hostServices,
+                    bodyInstance: inst,
+                    sessionBindings: this.sessionBindings,
+                    reportsFile: this._auditReportsFile(inst),
+                    trigger: 'auto_growth',
+                    modelOverride,
+                  })
+                )
+                .catch((err) => {
+                  this.logger?.warn?.('[palimpsest] 自动虚拟身份成长观察失败:', err?.message || err);
+                })
+                .finally(() => {
+                  this.autoIdentityGrowthInFlight.delete(inst.meta.id);
+                });
+            }
+          }
         }
       }
       return res;
@@ -1281,6 +1611,256 @@ export class MemoryBodyManager {
     const rec = this.lastRecallBySession.get(st.sessionId);
     if (!rec || rec.bodyId !== st.bodyId) return '';
     return rec.text || '';
+  }
+
+  /**
+   * Prompt 组装透视（零副作用）：可视化展示送入大模型的稳定层 + 近端动态层、宏替换、命中世界书与各层 Token 估算
+   */
+  async inspectPromptAssembly(bodyId, { sessionId = '', sampleMessage = '', authorNoteOverride = null } = {}) {
+    const inst = await this.getBodyInstance(bodyId || this.config.defaultBodyId);
+    const extras = readCardExtras(inst.repo);
+    const lorebook = readLorebook(inst.repo);
+    const nowDate = new Date();
+    const lastTs = inst.transcripts.length > 0 ? inst.transcripts[inst.transcripts.length - 1]?.timestamp : '';
+    const macros = {
+      charName: inst.meta.name,
+      userName: extras.userPersona?.name || '',
+      now: nowDate,
+      lastTurnAt: lastTs,
+    };
+
+    const identityFrame = identityInstructions(inst.meta.name, {
+      userName: extras.userPersona?.name || '',
+      systemPromptOverride: extras.systemPromptOverride || '',
+      macros,
+    });
+    const compiled = inst.repo.compileFrozenSystemPrefix({
+      identityFrame,
+      runtimeProtocol: memoryRuntimeProtocol(),
+      agentName: inst.meta.name,
+    });
+
+    const sample = String(sampleMessage || '').trim();
+    const turnIntent = classifyTurnIntent(sample);
+    const frictionDetected = detectFrictionSignal(sample);
+    const loreEval = evaluateLorebook(lorebook, sample ? [sample] : [], { macros });
+    const sessionState = sessionId ? this.getSessionState(sessionId) : null;
+    const effectiveAuthorNote =
+      typeof authorNoteOverride === 'string'
+        ? authorNoteOverride.trim()
+        : String(sessionState?.authorNote || extras.defaultAuthorNote || '').trim();
+
+    let selfRecentText = '';
+    try {
+      const recentSelf = extractRecentSelfLife(inst.repo.readFile('self/life.md', { resolveLinks: false }).raw || '', 2);
+      if (recentSelf.length) {
+        selfRecentText = `<self_recent>\n${recentSelf.map((s) => `- ${s}`).join('\n')}\n</self_recent>`;
+      }
+    } catch { /* optional */ }
+
+    const temporalBlock = formatTemporalContext({
+      now: nowDate,
+      lastTurnAt: lastTs,
+      userName: extras.userPersona?.name || '',
+    });
+    const loreBlock = formatMatchedLoreBlock(loreEval.matchedEntries);
+    const authorNoteBlock = buildAuthorNoteBlock(effectiveAuthorNote, macros);
+    const personaRaw = (() => {
+      try { return inst.repo.readFile('persona.md', { resolveLinks: false }).raw || ''; } catch { return ''; }
+    })();
+    const presenceAnchor = buildPresenceAnchor(personaRaw, inst.meta.name, {
+      macros,
+      postHistoryInstructions: extras.postHistoryInstructions || '',
+      frictionDetected,
+      includeExemplar: frictionDetected,
+      intent: turnIntent,
+    });
+
+    const dynamicParts = [temporalBlock, selfRecentText, loreBlock, authorNoteBlock, presenceAnchor].filter(Boolean);
+    const dynamicContext = dynamicParts.join('\n\n');
+
+    const layers = [
+      {
+        id: 'identity_frame',
+        label: '高位脱壳身份本体（order: 10 · 直接内化）',
+        tier: 'stable',
+        tokens: estimateLoreTokens(compiled.identityPrefix),
+        text: compiled.directIdentityBody ? `${identityFrame}\n\n${compiled.directIdentityBody}` : identityFrame,
+      },
+      ...(compiled.voiceCalibration ? [{ id: 'voice_calibration', label: '高位语态示范校准（<voice_calibration>）', tier: 'stable', tokens: estimateLoreTokens(compiled.voiceCalibration), text: compiled.voiceCalibration }] : []),
+      ...(compiled.userPersonaBlock ? [{ id: 'user_persona', label: '我的身份卡', tier: 'stable', tokens: estimateLoreTokens(compiled.userPersonaBlock), text: compiled.userPersonaBlock }] : []),
+      ...(compiled.scenarioBlock ? [{ id: 'scenario', label: '基础情景', tier: 'stable', tokens: estimateLoreTokens(compiled.scenarioBlock), text: compiled.scenarioBlock }] : []),
+      ...(compiled.constantLoreBlock ? [{ id: 'world_info_constant', label: `常驻世界书 (${loreEval.constantEntries.length} 条)`, tier: 'stable', tokens: estimateLoreTokens(compiled.constantLoreBlock), text: compiled.constantLoreBlock }] : []),
+      ...(temporalBlock ? [{ id: 'temporal', label: '自然时间感', tier: 'dynamic', tokens: estimateLoreTokens(temporalBlock), text: temporalBlock }] : []),
+      ...(selfRecentText ? [{ id: 'self_recent', label: 'TA 的近期日常', tier: 'dynamic', tokens: estimateLoreTokens(selfRecentText), text: selfRecentText }] : []),
+      ...(loreBlock ? [{ id: 'world_info', label: `触发世界书 (${loreEval.matchedEntries.length} 条)`, tier: 'dynamic', tokens: estimateLoreTokens(loreBlock), text: loreBlock }] : []),
+      ...(authorNoteBlock ? [{ id: 'author_note', label: '场景便签 (Author\'s Note)', tier: 'dynamic', tokens: estimateLoreTokens(authorNoteBlock), text: authorNoteBlock }] : []),
+      ...(presenceAnchor ? [{ id: 'presence_anchor', label: frictionDetected ? '近端防防御锚点（摩擦破防 · 附示范对话）' : `近端持续锚定（${this.config.presenceAnchorMode === 'every_turn' ? '每轮轻锚定' : this.config.presenceAnchorMode === 'periodic' ? '每 4 轮' : '仅摩擦时'}）`, tier: 'dynamic', tokens: estimateLoreTokens(presenceAnchor), text: presenceAnchor }] : []),
+    ];
+
+    return {
+      bodyId: inst.meta.id,
+      bodyName: inst.meta.name,
+      sampleMessage: sample,
+      frictionDetected,
+      presenceAnchorMode: this.config.presenceAnchorMode || 'every_turn',
+      macros: { charName: macros.charName, userName: macros.userName || '你' },
+      totalIdentityTokens: compiled.breakdown.totalIdentityTokens,
+      totalMemoryTokens: compiled.breakdown.totalMemoryTokens,
+      totalStableTokens: compiled.breakdown.totalSystemTokens,
+      totalDynamicTokens: estimateLoreTokens(dynamicContext),
+      matchedLoreEntries: loreEval.matchedEntries.map((e) => ({
+        id: e.id,
+        name: e.name,
+        matchedKeys: e.matchedKeys,
+        priority: e.priority,
+        tokens: e.tokens,
+      })),
+      constantLoreEntries: loreEval.constantEntries.map((e) => ({
+        id: e.id,
+        name: e.name,
+        tokens: e.tokens,
+      })),
+      layers,
+      stablePrefix: compiled.stablePrefix,
+      dynamicContext,
+    };
+  }
+
+  /**
+   * 无痕压力试聊（Sandbox）：走与真实对话完全一致的人格/世界书/便签/摩擦破防拼装栈，
+   * 但彻底旁路 transcripts、TurnHistory、微沉淀与任何磁盘写入，零记忆污染！
+   */
+  async runSandboxChat(bodyId, { messages = [], authorNoteOverride = null, modelOverride = null, hostServices = null, signal } = {}) {
+    const cleanMessages = (Array.isArray(messages) ? messages : [])
+      .filter((m) => m && (m.role === 'user' || m.role === 'assistant') && String(m.text || m.content || '').trim())
+      .map((m) => ({ role: m.role, text: String(m.text || m.content || '').trim() }));
+    if (cleanMessages.length === 0 || cleanMessages[cleanMessages.length - 1].role !== 'user') {
+      throw new Error('无痕试聊至少需要一条用户发言');
+    }
+
+    const latestUserText = cleanMessages[cleanMessages.length - 1].text;
+    const inspection = await this.inspectPromptAssembly(bodyId, {
+      sampleMessage: latestUserText,
+      authorNoteOverride,
+    });
+    const inst = await this.getBodyInstance(bodyId || this.config.defaultBodyId);
+    const lorebook = readLorebook(inst.repo);
+    const extras = readCardExtras(inst.repo);
+    const macros = { charName: inst.meta.name, userName: extras.userPersona?.name || '' };
+    const multiTurnLore = evaluateLorebook(
+      lorebook,
+      cleanMessages.slice(-lorebook.scanDepth).map((m) => m.text),
+      { macros }
+    );
+    const matchedBlock = formatMatchedLoreBlock(multiTurnLore.matchedEntries);
+
+    const lastIdx = cleanMessages.length - 1;
+    const sandboxMessages = cleanMessages.map((m, idx) => {
+      if (idx !== lastIdx) return m;
+      const dynamicSuffix = [
+        matchedBlock && !inspection.dynamicContext.includes(matchedBlock) ? matchedBlock : '',
+        inspection.dynamicContext,
+      ].filter(Boolean).join('\n\n');
+      return {
+        role: 'user',
+        text: dynamicSuffix ? `${m.text}\n\n${dynamicSuffix}` : m.text,
+      };
+    });
+
+    const resolvedServices = hostServices || (this.hostServicesProvider ? this.hostServicesProvider() : null);
+    const { text, route } = await callStatelessWorkModel(resolvedServices, {
+      systemPrompt: inspection.stablePrefix,
+      conversationMessages: sandboxMessages,
+      modelOverride,
+      maxTokens: 1536,
+      temperature: 0.75,
+      reasoningEffort: 'low',
+      signal,
+    });
+
+    const replyText = String(text || '').trim();
+    const turnIntent = classifyTurnIntent(latestUserText);
+    const slopCheck = detectAssistantSlop(replyText, { userIntent: turnIntent });
+
+    return {
+      reply: replyText,
+      modelUsed: route ? `${route.provider}/${route.model}` : '',
+      sandboxOnly: true,
+      turnIntent,
+      slopCheck,
+      inspection: {
+        ...inspection,
+        matchedLoreEntries: multiTurnLore.matchedEntries.map((e) => ({
+          id: e.id,
+          name: e.name,
+          matchedKeys: e.matchedKeys,
+          priority: e.priority,
+          tokens: e.tokens,
+        })),
+      },
+    };
+  }
+
+  /**
+   * 正向强化：将真实对话或无痕试聊里用户点赞的一组高质量对话收藏进 persona.md 活样本池
+   */
+  async collectDialogueExemplar(bodyId, { sessionId = '', messageId = '', userText = '', assistantText = '' } = {}) {
+    const inst = await this.getBodyInstance(bodyId || this.config.defaultBodyId);
+    let uText = String(userText || '').trim();
+    let aText = String(assistantText || '').trim();
+
+    if ((!uText || !aText) && sessionId) {
+      const sessLog = inst.sessionTranscripts.get(String(sessionId));
+      const turns = sessLog?.turns || [];
+      let aIdx = -1;
+      if (messageId) {
+        aIdx = turns.findIndex((t) => t.role === 'assistant' && t.msgId === messageId);
+      }
+      if (aIdx < 0) {
+        for (let i = turns.length - 1; i >= 0; i--) {
+          if (turns[i].role === 'assistant') { aIdx = i; break; }
+        }
+      }
+      if (aIdx >= 0) {
+        if (!aText) aText = turns[aIdx].text || '';
+        for (let j = aIdx - 1; j >= 0; j--) {
+          if (turns[j].role === 'user' && turns[j].text?.trim()) {
+            if (!uText) uText = turns[j].text;
+            break;
+          }
+        }
+      }
+    }
+
+    if (!uText || !aText) {
+      throw new Error('未能找到这轮完整的对话内容，请在发完一轮后收藏，或在性格工作台直接添加示例');
+    }
+
+    let result;
+    await inst.repo.withWriteLock(async () => {
+      let currentRaw = '';
+      try { currentRaw = inst.repo.readFile('persona.md', { resolveLinks: false }).raw; } catch { currentRaw = ''; }
+      result = appendDialogueExemplar(currentRaw, {
+        userText: uText,
+        assistantText: aText,
+        charName: inst.meta.name,
+        maxBlocks: 6,
+      });
+      inst.repo.writeFile('persona.md', result.personaMarkdown, {
+        commitMessage: `persona: 收藏高质量对话样本至「${inst.meta.name}」活样本池`,
+      });
+      await inst.index.syncFromRepo(inst.repo);
+    });
+    this.refreshAfterRepair(inst.meta.id, {
+      summary: `已将高质量自然对话收藏进「${inst.meta.name}」的语感活样本池`,
+      paths: ['persona.md'],
+    });
+    return {
+      ok: true,
+      totalBlocks: result.totalBlocks,
+      addedBlock: result.addedBlock,
+    };
   }
 
   async getBodySummary(bodyId) {
@@ -1316,6 +1896,20 @@ export class MemoryBodyManager {
     const inst = await this.getBodyInstance(bodyId);
     const files = inst.repo.listFiles({ includeAssets: false });
     const coreFiles = files.filter((f) => f.tier === 'core' && f.isMarkdown);
+    const auditReports = listAuditReports(this._auditReportsFile(inst));
+    const pendingGrowthCount = auditReports.filter(
+      (r) => r.status === 'pending_review' && ['identity_growth', 'legacy_upgrade', 'core_format_upgrade'].includes(r.diagnosisType)
+    ).length;
+    let hostSessionCount = 0;
+    for (const [sid, state] of this.sessionBindings.entries()) {
+      if (state?.mode === 'body' && state?.bodyId === inst.meta.id && sid !== '__default__') {
+        hostSessionCount += 1;
+      }
+    }
+    const identityProfile = inspectIdentityProfile(inst.repo, { hostSessionCount, pendingGrowthCount });
+    const cardExtras = readCardExtras(inst.repo);
+    const lorebook = readLorebook(inst.repo);
+    const greetingsCount = (cardExtras.firstMes ? 1 : 0) + (cardExtras.alternateGreetings?.length || 0);
     return {
       bodyId: inst.meta.id,
       agentUid: inst.meta.agentUid || '',
@@ -1331,7 +1925,14 @@ export class MemoryBodyManager {
       overLimitCount: coreFiles.filter((f) => f.overLimit).length,
       pendingDreamCount: inst.dream.getPendingReviews().length,
       pendingFeedbackCount: readJsonSafe(this._feedbackFile(inst), []).filter((f) => f.status !== 'resolved').length,
-      pendingAuditProposalCount: listAuditReports(this._auditReportsFile(inst)).filter((r) => r.status === 'pending_review').length,
+      pendingAuditProposalCount: auditReports.filter((r) => r.status === 'pending_review').length,
+      pendingGrowthCount,
+      identityProfile,
+      lorebookCount: lorebook.entries.length,
+      lorebookEnabledCount: lorebook.entries.filter((e) => e.enabled).length,
+      hasUserPersona: Boolean(cardExtras.userPersona?.name || cardExtras.userPersona?.description),
+      greetingsCount,
+      defaultAuthorNote: cardExtras.defaultAuthorNote || '',
       openLoopsCount: inst.facts.listOpenLoops({ status: 'open', limit: 10 }).length,
       lastScribe: this.lastScribeByBody.get(inst.meta.id) || null,
       indexStats: inst.index.getStats(),
@@ -1346,6 +1947,9 @@ export class MemoryBodyManager {
         prefetchTokenBudget: this.config.prefetchTokenBudget,
         autoDreamStepInterval: this.config.autoDreamStepInterval,
         personaAuditThreshold: this.config.personaAuditThreshold,
+        autoIdentityGrowthInterval: this.config.autoIdentityGrowthInterval,
+        presenceAnchorMode: this.config.presenceAnchorMode || 'every_turn',
+        customCurationRules: this.config.customCurationRules || '',
       },
       bodies: this.listBodies(),
     };
@@ -1361,6 +1965,9 @@ export class MemoryBodyManager {
       prefetchTokenBudget: this.config.prefetchTokenBudget,
       autoDreamStepInterval: this.config.autoDreamStepInterval,
       personaAuditThreshold: this.config.personaAuditThreshold,
+      autoIdentityGrowthInterval: this.config.autoIdentityGrowthInterval,
+      presenceAnchorMode: this.config.presenceAnchorMode || 'every_turn',
+      customCurationRules: this.config.customCurationRules || '',
       bodies: this.listBodies(),
     };
   }

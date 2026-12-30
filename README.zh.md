@@ -45,6 +45,20 @@ DSH="/Applications/DeepSeek Harness.app/Contents/Resources/runtime/cli/bin/dsh"
 github:DNPMBHC/Palimpsest
 ```
 
+### 从 GitHub 更新插件
+
+```bash
+DSH="/Applications/DeepSeek Harness.app/Contents/Resources/runtime/cli/bin/dsh"
+
+# 更新到 GitHub 最新版本
+"$DSH" plugin --profile desktop add github:DNPMBHC/Palimpsest
+
+# 或锁定到指定 Release 标签
+"$DSH" plugin --profile desktop add github:DNPMBHC/Palimpsest#v0.4.0
+```
+
+也可以在插件内 **「记忆中心 → 管理记忆 AI → 版本与更新」** 一键检测 GitHub 最新版本、查看发布说明与 DeepSeek Harness 兼容性。更新完成后，请重启 DeepSeek Harness 或在插件页重载以生效。
+
 ---
 
 ## 原生暴露的 7 个模型工具

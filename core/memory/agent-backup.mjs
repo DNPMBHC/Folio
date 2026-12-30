@@ -1065,7 +1065,7 @@ export async function analyzeAgentConflict({ runtime, zipPath, agentUid, localBo
           continue;
         }
         let diffPreview = null;
-        if (previewBudget > 0 && /\.md$/i.test(rel) && bEntry.size <= 200 * 1024 && lf.size <= 200 * 1024) {
+        if (previewBudget > 0 && /\.(?:md|json)$/i.test(rel) && bEntry.size <= 200 * 1024 && lf.size <= 200 * 1024) {
           previewBudget -= 1;
           try {
             const bBuf = reader.readEntry(bEntry.path);

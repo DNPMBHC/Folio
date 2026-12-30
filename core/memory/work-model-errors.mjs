@@ -188,3 +188,88 @@ export function createWorkModelCaller(call, { signal, onRetry = () => {}, maxAtt
     }
   };
 }
+
+/**
+ * 统一稳健 JSON 模型调用封装（复用 createWorkModelCaller）：
+ * - 瞬时网络/限流/5xx/临时路由/断流：自动指数退避重试并回调 onRetry；
+ * - WORK_MODEL_REASONING_ONLY：自动降级 reasoningEffort（medium -> low -> none）重试；
+ * - WORK_MODEL_INVALID_JSON：附带严格 JSON 纠偏要求重试 1 次；
+ * - WORK_MODEL_CONTEXT / WORK_MODEL_TRUNCATED：透出给上层自动拆批/分段处理；
+ * - 401/额度/模型不存在等硬错误：立刻止损透出，由上层保存断点检查点。
+ */
+export function createResilientJsonCaller(
+  rawCall,
+  extractJson,
+  {
+    signal,
+    onRetry = () => {},
+    maxAttempts = 4,
+    baseDelayMs = 1000,
+    maxDelayMs = 20000,
+    sleep,
+    now,
+    random,
+  } = {}
+) {
+  const retryCaller = createWorkModelCaller(rawCall, {
+    signal,
+    onRetry,
+    maxAttempts,
+    baseDelayMs,
+    maxDelayMs,
+    ...(sleep ? { sleep } : {}),
+    ...(now ? { now } : {}),
+    ...(random ? { random } : {}),
+  });
+
+  const lowerEffort = (cur) => {
+    const c = String(cur || 'medium').toLowerCase();
+    if (c === 'high') return 'low';
+    if (c === 'medium') return 'low';
+    if (c === 'low') return 'none';
+    return '';
+  };
+
+  return async (options = {}) => {
+    let effort = options.reasoningEffort || 'medium';
+    let userPrompt = String(options.userPrompt || '');
+    let jsonRetried = false;
+    let reasoningRetried = 0;
+
+    while (true) {
+      if (signal?.aborted) throw cancelled();
+      try {
+        const res = await retryCaller({
+          ...options,
+          reasoningEffort: effort,
+          userPrompt,
+        });
+        const parsed = extractJson(res?.text || '');
+        return { ...res, parsed };
+      } catch (caught) {
+        const err = normalizeWorkModelError(caught);
+        if (signal?.aborted || err?.name === 'AbortError' || err?.code === 'WORK_MODEL_CANCELLED') {
+          throw err;
+        }
+        if (err?.code === 'WORK_MODEL_REASONING_ONLY' && reasoningRetried < 2) {
+          const nextEffort = lowerEffort(effort);
+          if (nextEffort && nextEffort !== effort) {
+            reasoningRetried += 1;
+            effort = nextEffort;
+            onRetry({ attempt: reasoningRetried + 1, maxAttempts: 3, delayMs: 0, code: err.code, reason: '模型仅返回思考过程，正在降档推理强度重试' });
+            continue;
+          }
+        }
+        if (err?.code === 'WORK_MODEL_INVALID_JSON' && !jsonRetried) {
+          jsonRetried = true;
+          const nextEffort = lowerEffort(effort);
+          if (nextEffort) effort = nextEffort;
+          userPrompt = `${options.userPrompt || ''}\n\n=== 格式纠偏（严格执行） ===\n上一轮输出未能解析为合法 JSON。请直接输出单个纯净合法 JSON 对象（以 { 开头、} 结尾），不要附带任何说明文字或多余内容。`;
+          onRetry({ attempt: 2, maxAttempts: 2, delayMs: 0, code: err.code, reason: '输出 JSON 格式异常，正在纠偏重试' });
+          continue;
+        }
+        throw err;
+      }
+    }
+  };
+}

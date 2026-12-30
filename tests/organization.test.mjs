@@ -110,7 +110,7 @@ test('单句修复需预览确认，回读核验后仅刷新匹配的会话', as
 
 import { undoRepair, repairBatch } from '../core/memory/persona-repair.mjs';
 
-test('反馈触发跨文件自动修复，补查后写入，可撤销且不覆盖新编辑', async t => {
+test('反馈触发跨文件生成待审提案（不静默写盘），审阅采纳后可撤销且不覆盖新编辑', async t => {
   const stateDir = fs.mkdtempSync(path.join(os.tmpdir(), 'demo-app-'));
   let calls = 0;
   const rules = [['persona.md', '每次都必须提出批评', '先了解诉求'], ['style.md', '每次都逐条反驳', '按需讨论不同意见']];
@@ -121,6 +121,7 @@ test('反馈触发跨文件自动修复，补查后写入，可撤销且不覆�
       async *stream() {
         calls++;
         yield { type: 'text-delta', text: JSON.stringify({
+          diagnosisType: 'persona_bloat',
           summary: '修复僵化表达',
           rootCauses: rules.map(([file, exactQuote]) => ({ file, exactQuote, causeCategory: 'rigid_rule' })),
           fileUpdates: calls === 1 ? [] : rules.map(([path, oldString, newString]) =>
@@ -143,8 +144,18 @@ test('反馈触发跨文件自动修复，补查后写入，可撤销且不覆�
   assert.equal(calls, 2);
   const file = manager._auditReportsFile(inst);
   const [report] = JSON.parse(fs.readFileSync(file));
-  assert.equal(report.status, 'applied');
-  assert.equal(report.repairs.length, 2);
+  assert.equal(report.status, 'pending_review');
+  assert.equal(report.proposedUpdates.length, 2);
+  // 提案未批准前，绝不静默改写磁盘上的原文件
+  for (const [p, old] of rules) assert.equal(inst.repo.readFile(p).raw, '# 规则\n' + old + '\n保留这行\n');
+  const applied = await applyPersonaAuditReport({
+    bodyInstance: inst,
+    reportsFile: file,
+    reportId: report.id,
+    resolveFeedback: (ids) => manager.resolveFeedback(id, ids),
+  });
+  assert.equal(applied.status, 'applied');
+  assert.ok(applied.repairId);
   assert.equal((await manager.listFeedback(id)).length, 0);
   for (const [p,,next] of rules) assert.equal(inst.repo.readFile(p).raw, '# 规则\n' + next + '\n保留这行\n');
   const after = inst.repo.readFile('style.md').raw;

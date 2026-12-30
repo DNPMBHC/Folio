@@ -20,7 +20,13 @@ let bindingsTimer = null;
 let bindingsInFlight = false;
 
 // 侧边栏「记忆」导航微角标汇总缓存
-let badgeSummary = { activeImports: [], pendingFeedbackCount: 0, pendingDreamCount: 0 };
+let badgeSummary = {
+  activeImports: [],
+  activeTasks: [],
+  pendingFeedbackCount: 0,
+  pendingDreamCount: 0,
+  pendingLegacyCount: 0,
+};
 let badgeRefs = 0;
 let badgeTimer = null;
 let badgeInFlight = false;
@@ -242,8 +248,10 @@ export async function refreshBadgeSummary() {
     if (next && typeof next === 'object') {
       const normalized = {
         activeImports: Array.isArray(next.activeImports) ? next.activeImports : [],
+        activeTasks: Array.isArray(next.activeTasks) ? next.activeTasks : [],
         pendingFeedbackCount: Number(next.pendingFeedbackCount || 0),
         pendingDreamCount: Number(next.pendingDreamCount || 0),
+        pendingLegacyCount: Number(next.pendingLegacyCount || 0),
       };
       if (JSON.stringify(badgeSummary) !== JSON.stringify(normalized)) {
         badgeSummary = normalized;
@@ -262,7 +270,8 @@ export function retainBadgeSync() {
   badgeRefs += 1;
   const schedule = () => {
     if (badgeRefs <= 0) return;
-    const delay = badgeSummary.activeImports.length > 0 ? 2500 : 10000;
+    const hasRunning = (badgeSummary.activeImports?.length || 0) > 0 || (badgeSummary.activeTasks?.length || 0) > 0;
+    const delay = hasRunning ? 2000 : 10000;
     badgeTimer = setTimeout(async () => {
       badgeTimer = null;
       if (typeof document === 'undefined' || document.visibilityState !== 'hidden') {

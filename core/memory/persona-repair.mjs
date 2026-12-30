@@ -3,7 +3,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { parseFrontmatter } from './fs-repo.mjs';
 
-const allowed = /^(?:(?:persona|human|style)|(?:relationship|projects|reference\/(?:people|topics))\/.+)\.md$/i;
+const allowed = /^(?:(?:persona|human|style)|(?:relationship|projects|self|reference\/(?:people|topics))\/.+)\.md$/i;
 const backupFile = (file, id) => path.join(path.dirname(file), 'repair-backups', id + '.json');
 
 export function canRepair(update, causes) {
@@ -21,7 +21,7 @@ export function canRepair(update, causes) {
         before.indexOf(old) !== before.lastIndexOf(old) || !expected.includes(old) ||
         /\]\(|^---|<\/?(?:system|tool|assistant)/im.test(old + '\n' + next) ||
         !causes.some(c => c.verified && c.file === file && c.exactQuote === old &&
-          ['rigid_rule','rule_conflict','stale_label','example_bias'].includes(c.causeCategory))) return false;
+          ['rigid_rule','rule_conflict','stale_label','example_bias','memory_pollution'].includes(c.causeCategory))) return false;
     expected = expected.replace(old, () => next);
   }
   return expected === after;
@@ -30,12 +30,19 @@ export function canRepair(update, causes) {
 async function replaceBatch(inst, changes, message) {
   const { repo, index } = inst;
   for (const c of changes) {
-    if (repo.readFile(c.path).raw !== c.before) throw new Error('文件已变化，已停止写入，请重新诊断');
+    const existsBefore = c.before !== null && c.before !== undefined;
+    if (existsBefore) {
+      if (repo.readFile(c.path).raw !== c.before) throw new Error('文件已变化，已停止写入，请重新诊断');
+    }
   }
   try {
     for (const c of changes) {
-      repo.writeFile(c.path, c.after, { autoCommit: false });
-      if (repo.readFile(c.path).raw !== c.after) throw new Error('修复回读不一致');
+      if (c.after === null) {
+        repo.deleteFile(c.path, { autoCommit: false });
+      } else {
+        repo.writeFile(c.path, c.after, { autoCommit: false });
+        if (repo.readFile(c.path).raw !== c.after) throw new Error('修复回读不一致');
+      }
     }
     await index.syncFromRepo(repo);
     repo.commitAll(message);
@@ -43,7 +50,11 @@ async function replaceBatch(inst, changes, message) {
     const rollbackErrors = [];
     for (const c of changes) {
       try {
-        repo.writeFile(c.path, c.before, { autoCommit: false });
+        if (c.before === null || c.before === undefined) {
+          repo.deleteFile(c.path, { autoCommit: false });
+        } else {
+          repo.writeFile(c.path, c.before, { autoCommit: false });
+        }
       } catch (rbErr) {
         rollbackErrors.push(rbErr);
       }
@@ -55,6 +66,23 @@ async function replaceBatch(inst, changes, message) {
     }
     if (rollbackErrors.length) err.rollbackError = rollbackErrors[0];
     throw err;
+  }
+}
+
+export function saveRepairBackup(reportsFile, bodyId, changes) {
+  const id = crypto.randomUUID();
+  const file = backupFile(reportsFile, id);
+  fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
+  fs.writeFileSync(file, JSON.stringify({ bodyId, changes }), { flag: 'wx', mode: 0o600 });
+  return id;
+}
+
+export function removeRepairBackup(reportsFile, id) {
+  if (!id || !/^[a-f0-9-]{36}$/.test(id)) return;
+  try {
+    fs.rmSync(backupFile(reportsFile, id), { force: true });
+  } catch {
+    // ignore cleanup failure
   }
 }
 

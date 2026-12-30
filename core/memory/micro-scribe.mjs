@@ -95,15 +95,19 @@ const MICRO_SCRIBE_SYSTEM_PROMPT = `你是 Palimpsest 的「潜意识记忆捕�
 你必须严格遵守以下第一性原理：
 1. 【双层强关联录入】：
    - episodes（客观事实层 / 海马体）：忠实记录去噪后的客观事件原貌，必须自带完整主语、人物关系与原文依据；为每条分配临时 ID（"$e1", "$e2"...）及情绪元数据 salience(low|medium|high)、tone(如 温暖偏爱/轻松互助/疲惫焦虑/成就感/敏感雷区)、sensitive(true 仅用于私密脆弱/创伤往事，否则 false)。
-   - summary_updates（AI 总结层 / 新皮层）：写入 reference/people/<slug>.md、projects/<slug>.md 或 reference/topics/<slug>.md，提炼这段互动的关系意义、固定仪式感或再巩固后的最新态度，并在 content 中用 {{$e1}} 占位符显式引用对应事实锚点！
+   - summary_updates（AI 总结层 / 新皮层）：写入 reference/people/<slug>.md、projects/<slug>.md、reference/topics/<slug>.md，以及角色自身的写实日常记忆 self/life.md（AI 在对话中自然分享或延展的个人生活切片、正在看的书/片、日常小决定）或 self/thoughts.md（AI 对特定话题形成的独立观点与感受演进）。提炼这段互动的关系意义、固定仪式感或再巩固后的最新态度，并在 content 中用 {{$e1}} 占位符显式引用对应事实锚点！
+   - 写实日常克制原则：写入 self/ 时仅记录对话中实际自然出现过的内容，绝不编造浮夸剧情，且严禁把用户自己的经历张冠李戴写成 AI 的经历。
    - 同动作不同关系（如请朋友喝咖啡 vs 请恋人喝咖啡）必须分为独立 episodes 并归入各自人物页，绝不混为一谈。
    - 同主体反复出现的故事不是噪声，应在 facts/episodes 留痕，并在 summary_updates 中演化出“常去的老地方 / 固定仪式”。
 2. 【双时态事实 facts】：仅记录明确的状态/偏好/属性（subject + predicate + object），新值会自动取代旧值。
 3. 【未完挂念 open_loops】：
    - 用户提及带时间预期或未解悬念的近况（如复查、等结果、计划出行、待决纠结），输出 action: "open"（带 check_after: YYYY-MM-DD 若能推断）；
    - 若对话中已揭晓某条活跃挂念的结果，输出 action: "close" 并填对应 id 或 topic。
-4. 【严格去噪与绝不编造】：纯寒暄、一次性查资料/排错问答、无新信息增量直接返回 {"has_signal": false}；绝不编造对话中未出现的细节。
-5. 【人设硬红线】：严禁输出写入 persona.md 的任何操作；如用户流露对 AI 说话风格/语气不满，只输出到 feedbacks 数组。
+4. 【角色自身写实日常 self_updates（可选，保持克制）】：
+   - 当对话中角色（AI）自然提及了符合自身写实日常设定的近期小事（kind: "life"，如最近在翻看某本书、周末去修咖啡机、阳台绿植状态）或对某话题形成了清晰的独立观点与审美偏好（kind: "thought"）时，记录一条简短客观的句子；
+   - 严禁把用户的经历张冠李戴记成角色的，严禁凭空编造对话里没出现过的戏剧化情节。
+5. 【严格去噪与绝不编造】：纯寒暄、一次性查资料/排错问答、无新信息增量直接返回 {"has_signal": false}；绝不编造对话中未出现的细节。
+6. 【人设硬红线】：严禁输出写入 persona.md 的任何操作；如用户流露对 AI 说话风格/语气不满，只输出到 feedbacks 数组。
 
 请仅输出合法 JSON（不要 Markdown 代码块外的多余解释）：
 {
@@ -128,6 +132,12 @@ const MICRO_SCRIBE_SYSTEM_PROMPT = `你是 Palimpsest 的「潜意识记忆捕�
       "description": "恋人小A的关系脉络与相处细节",
       "old_snippet": "",
       "content": "用户习惯借记住饮品偏好与雨天买热饮表达偏爱（参见：{{$e1}}）。"
+    }
+  ],
+  "self_updates": [
+    {
+      "kind": "life",
+      "content": "最近晚上在重看一部老港片，打算周末把家里的手冲壶换个滤杯。"
     }
   ],
   "facts": [
@@ -241,6 +251,7 @@ export async function runMicroScribe({
 
   const episodes = Array.isArray(parsed.episodes) ? parsed.episodes.slice(0, 6) : [];
   const summaryUpdates = Array.isArray(parsed.summary_updates) ? parsed.summary_updates.slice(0, 6) : [];
+  const selfUpdates = Array.isArray(parsed.self_updates) ? parsed.self_updates.slice(0, 4) : [];
   const facts = Array.isArray(parsed.facts) ? parsed.facts.slice(0, 8) : [];
   const loopOps = Array.isArray(parsed.open_loops) ? parsed.open_loops.slice(0, 4) : [];
   const feedbacks = Array.isArray(parsed.feedbacks) ? parsed.feedbacks.slice(0, 3) : [];
@@ -248,6 +259,7 @@ export async function runMicroScribe({
   if (
     episodes.length === 0 &&
     summaryUpdates.length === 0 &&
+    selfUpdates.length === 0 &&
     facts.length === 0 &&
     loopOps.length === 0 &&
     feedbacks.length === 0
@@ -384,6 +396,54 @@ export async function runMicroScribe({
       }
     }
 
+    // 2b. 写入角色自身写实日常层（self/life.md 滚动保留最近 12 条 + self/thoughts.md 独立观点）
+    let selfUpdatesWritten = 0;
+    const ensureSelfDirIndex = (baseName, title, desc) => {
+      const dirIndexPath = 'self/MEMORY.md';
+      let idxRaw = '';
+      try {
+        idxRaw = bodyInstance.repo.readFile(dirIndexPath).raw;
+      } catch {
+        idxRaw = '# self\n\n角色自己的写实日常与独立想法：\n';
+      }
+      if (!idxRaw.includes(`(${baseName})`)) {
+        bodyInstance.repo.writeFile(dirIndexPath, `${idxRaw.trimEnd()}\n- [${title}](${baseName}) — ${desc}\n`, { autoCommit: false });
+        writtenPaths.add(dirIndexPath);
+      }
+    };
+    for (const su of selfUpdates) {
+      const kind = String(su?.kind || 'life').toLowerCase() === 'thought' ? 'thought' : 'life';
+      const content = String(su?.content || '').replace(/^[-*\s]+/, '').trim().slice(0, 220);
+      if (content.length < 6) continue;
+      const targetPath = kind === 'thought' ? 'self/thoughts.md' : 'self/life.md';
+      const baseName = path.posix.basename(targetPath);
+      const title = kind === 'thought' ? '独立想法与品味' : '近期写实日常';
+      const desc = kind === 'thought' ? '角色在交流中自然形成的观点与审美演进' : '角色自己的写实日常切片（滚动保留近期生活感）';
+      const entryLine = `- ${today} · ${content}`;
+      let existingRaw = '';
+      try {
+        existingRaw = bodyInstance.repo.readFile(targetPath).raw;
+      } catch {
+        existingRaw = serializeFrontmatter({ name: baseName.replace(/\.md$/, ''), description: desc }, `# ${title}\n\n`);
+      }
+      if (existingRaw.includes(content)) continue;
+      let nextRaw = `${existingRaw.trimEnd()}\n${entryLine}\n`;
+      // self/life.md 采用 12 条滚动窗口控量，自然淘汰过早琐事保持近期生活感
+      if (kind === 'life') {
+        const lines = nextRaw.split('\n');
+        const bulletIdx = lines.map((l, i) => (/^-\s+/.test(l.trim()) ? i : -1)).filter((i) => i >= 0);
+        if (bulletIdx.length > 12) {
+          const dropSet = new Set(bulletIdx.slice(0, bulletIdx.length - 12));
+          nextRaw = lines.filter((_, i) => !dropSet.has(i)).join('\n');
+        }
+      }
+      bodyInstance.repo.writeFile(targetPath, nextRaw, { autoCommit: false });
+      writtenPaths.add(targetPath);
+      ensureSelfDirIndex(baseName, title, desc);
+      selfUpdatesWritten += 1;
+      deltaSummaries.push(`角色${kind === 'thought' ? '想法' : '日常'}：${content.slice(0, 32)}`);
+    }
+
     // 3. 写入双时态结构化事实
     let factsWritten = 0;
     for (const f of facts) {
@@ -443,6 +503,7 @@ export async function runMicroScribe({
       modelUsed: route.model,
       episodesCount: tempToAnchor.size,
       writtenPaths: [...writtenPaths],
+      selfUpdatesWritten,
       factsWritten,
       loopsChanged,
       commitHash,
