@@ -1,96 +1,96 @@
 # Folio（长期记忆）
 
-> Long-term memory plugin for **DeepSeek Harness** — **Remembers what matters, keeps personas separate, makes every change visible, and stays local on your device.**
+> 基于全新本地优先架构的 **DeepSeek Harness** AI 长期记忆插件 — **让 AI 真正记住你、越聊越懂你，且每一条记忆都透明可控。**
 
-[中文说明](./README.zh.md)
-
----
-
-## What It Feels Like to Use
-
-Most AI chats forget who you are, how you like to work, and what you talked about the moment you open a new thread.
-
-With **Folio**, your AI behaves like someone who genuinely knows you over time:
-
-- **Remembers naturally**: Preferences, routines, important events, and ongoing plans mentioned in chat are captured automatically—no need to repeat yourself every session.
-- **Brings back the right context**: When a familiar topic, person, or plan comes up again, Folio recalls the relevant memories so conversations pick up where they left off.
-- **Grows with your approval**: When an adjustment to the AI's style or notes is suggested, Folio presents it for your review first. Nothing is silently overwritten, and every change can be rolled back.
-- **Stays out of the way when you need a blank slate**: When starting a new chat, choose any memory-enabled AI—or switch to **Memory-Free Mode** for quick one-off tasks with zero carryover.
-- **Fully transparent**: Open **Memory** in the sidebar to see everything the AI remembers, how memories connect, and how they have evolved over time. Edit or delete anything whenever you want.
+[English](./README.en.md)
 
 ---
 
-## Why Folio's Architecture Stands Out
+## 用起来是什么感觉？
 
-Simple memory plugins rely on brief chat summaries or a single vector store, which often lose details, overwrite past facts, or slow down replies. Folio uses a 4-layer local-first design built for long-term reliability:
+平时和 AI 聊天，最让人头疼的就是：换个对话，它就忘了你是谁、你偏好什么、之前聊到哪了。
 
-- **Prefix-Cache Friendly**: Core memory stays frozen as a stable prompt prefix while only relevant fragments are recalled per turn—keeping responses fast and lowering token costs.
-- **Tri-Path Hybrid Recall**: Combines exact keyword search, semantic matching, and multi-hop relationship association so even buried details resurface when relevant.
-- **Bi-Temporal Fact Lineage**: Tracks both when a fact was valid and when it was recorded. Updates supersede old values while keeping full history intact.
-- **Readable Local Archive & Sandboxed Consolidation**: Every memory is stored locally as human-readable documents with full edit history and one-click rollback. Automatic cleanup runs in an isolated sandbox and shows clear diffs before merging.
-- **Zero External Dependencies**: No extra database or cloud account required—install, restart DeepSeek Harness, and start using it.
+装上 **Folio** 之后，AI 会像一个真正长期相处的朋友或助手：
 
----
-
-## Key Features
-
-- **Multiple Independent Memory AIs**: Create separate memory spaces for different roles—work partner, writing assistant, or everyday companion—so contexts never mix.
-- **Live Recall Indicator**: Whenever the AI recalls relevant memories during a conversation, a compact indicator appears in the header so you can inspect exactly what came to mind.
-- **Visual Memory Graph & Timeline**: Explore memories in an interactive 2D/3D graph or browse a timeline of changes and edits over the past months.
-- **Tracked Fact Updates**: When something changes (a new city, a revised plan), the new fact supersedes the old one while keeping the full history intact.
-- **Memory Cleanup & Health Checks**: Spot overly long, duplicated, or outdated notes and review clean before/after diffs before applying changes.
-- **Character Cards & Lorebook**: Customize each AI's personality, tone, and background. Keyword-triggered lorebook entries activate only when relevant topics appear.
-- **Chat History Import & Full Backups**: Selectively turn past conversations into long-term memories, and export or restore entire memory AIs in one package.
-- **Built-in Update Checker**: Check for new releases, read release notes, and verify DeepSeek Harness compatibility directly inside **Memory → Manage → 版本与更新**.
+- **自然记住你**：你在聊天中提到的习惯、偏好、重要经历和约定，它会在对话后悄悄记下来，不需要你每次重复交代。
+- **聊到相关话题自动想起来**：当你再次提起某个项目、某个人或之前的约定，AI 会自动回忆起对应的上下文，接得上话。
+- **越聊越懂你，但不会乱改自己**：当它发现自己的表达方式或认知需要调整时，会先生成待你确认的修改建议，确认后才生效，不满意随时可以撤回。
+- **临时工作不串线**：打开新对话时，可以自由选择某个有记忆的 AI，也可以一键切到「无记忆模式」，用来处理一次性工作或查资料，完全互不干扰。
+- **记忆完全透明**：点开侧边栏的「记忆」面板，你可以直观看到 AI 记住了什么、这些记忆之间有什么关联、什么时候发生了变化，随时可以修改或删除。
 
 ---
 
-## Installation
+## 为什么选择 Folio 的全新架构？
 
-> Requires **DeepSeek Harness 0.2.2 or later**
+传统记忆插件往往只是把聊天记录做简单摘要或塞进向量库，用久了容易忘细节、覆盖旧信息，还可能拖慢响应。Folio 从底层重新设计了一套专为长期相处打造的本地记忆架构：
 
-### Option 1: Install Inside DeepSeek Harness (Recommended)
+- **更懂长期记忆**：不只是“记住关键词”，而是兼顾准确性与上下文关联，长对话里的细节也能在需要时被想起。
+- **更省心、更流畅**：尽量减少冗余上下文消耗，保持对话响应利落，越用越顺手。
+- **演进不丢历史**：你的情况和想法会变，Folio 会自然更新认知并保留完整脉络，不会把过去的记忆粗暴覆盖。
+- **安全可回溯**：所有记忆都以本地可读方式保存，自动整理先给你看对比再应用，随时可以撤回。
+- **开箱即用**：无需额外配置数据库或云端账号，安装重启即可使用。
 
-Open **DeepSeek Harness → Plugins**, choose to install an external plugin, and enter:
+---
+
+## 核心功能
+
+- **多记忆 AI 独立管理**：可以创建多个不同性格、不同用途的记忆 AI（例如工作搭档、写作助手、日常陪伴），每个 AI 拥有完全独立的记忆空间。
+- **智能记忆召回与顶栏提示**：对话中当 AI 回忆起相关记忆时，顶栏会出现轻巧的提示胶囊，点开就能看到它这次想起了哪些内容。
+- **可视化记忆图谱与时间线**：支持 2D / 3D 记忆关系图谱查看，也可以按时间轴翻看最近几个月的记忆变化和每一次修改记录。
+- **关键事实记录与更新**：当你更新了某个信息（例如换了城市、改了计划），新信息会自然接替旧信息，同时保留完整的变化记录。
+- **记忆整理与健康检查**：自动检查过长、重复或失效的记忆内容，定期整理并生成可读的改动对比，让你轻松审阅和回滚。
+- **角色卡与世界书**：支持定制 AI 的性格特点、对话风格和背景设定；支持按关键词自动触发专属设定，聊到才生效，不聊不打扰。
+- **聊天记录导入与完整备份**：支持把已有的聊天记录选择性导入成长期记忆，也支持将整个记忆 AI 一键导出备份或迁移恢复。
+- **插件内检查更新**：在「记忆 → 管理记忆 AI → 版本与更新」中，可随时检查最新版本、查看更新说明与 DeepSeek Harness 兼容性。
+
+---
+
+## 如何安装
+
+> 适用环境：**DeepSeek Harness 0.2.2 及以上版本**
+
+### 方式一：在软件内安装（推荐）
+
+打开 **DeepSeek Harness** → 进入左侧 **插件 (Plugins)** → 选择安装外部插件，填入：
 
 ```text
 github:DNPMBHC/Folio
 ```
 
-Restart DeepSeek Harness when finished. **Memory** will appear in the sidebar.
+安装完成后，**重启 DeepSeek Harness**，左侧栏就会出现「记忆」入口。
 
-### Option 2: Install via CLI
+### 方式二：通过命令行安装
 
 ```bash
-# macOS bundled CLI (or use `dsh` directly if it is on your PATH)
+# macOS 桌面端内置 CLI（若已配置 dsh 命令可直接用 dsh）
 DSH="/Applications/DeepSeek Harness.app/Contents/Resources/runtime/cli/bin/dsh"
 
 "$DSH" plugin --profile desktop add github:DNPMBHC/Folio
 ```
 
-Restart DeepSeek Harness after installing.
+安装后重启 DeepSeek Harness 即可使用。
 
 ---
 
-## Updating
+## 如何更新
 
-Check for updates inside the plugin under **Memory → Manage → 版本与更新**, or update via CLI:
+你可以在插件内「**记忆 → 管理记忆 AI → 版本与更新**」查看是否有新版本，或运行以下命令更新：
 
 ```bash
 DSH="/Applications/DeepSeek Harness.app/Contents/Resources/runtime/cli/bin/dsh"
 
-# Update to the latest version
+# 更新到最新版本
 "$DSH" plugin --profile desktop add github:DNPMBHC/Folio
 
-# Or install a specific release
+# 或安装指定版本
 "$DSH" plugin --profile desktop add github:DNPMBHC/Folio#v0.5.1
 ```
 
-Restart DeepSeek Harness after updating.
+更新完成后，重启 DeepSeek Harness 即可生效。
 
 ---
 
-## Privacy & License
+## 隐私与开源协议
 
-- **Local-first**: Your memories, character settings, imported history, and backups stay on your own computer. Folio does not upload your memory data to any third-party server.
-- **License**: Released under the [GNU GPL v3.0](./LICENSE) license.
+- **纯本地优先**：你的所有记忆、角色设定、聊天导入记录和备份都保存在你自己的电脑上，Folio 不会把你的记忆数据上传到任何第三方服务器。
+- **开源协议**：本项目基于 [GNU GPL v3.0](./LICENSE) 协议开源。
