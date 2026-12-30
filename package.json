@@ -1,20 +1,21 @@
 {
   "name": "palimpsest",
-  "version": "0.4.0",
-  "description": "Palimpsest（重卷 / 叠书）— DeepSeek Harness 四层混合长程记忆插件（MemFS v2 Git + SQLite FTS5/HippoRAG 2 + 双时态事实 + 本地 Worktree 梦境引擎）",
+  "version": "0.4.1",
+  "description": "Folio（书卷，原 Palimpsest）— DeepSeek Harness 四层混合长程记忆插件（MemFS v2 Git + SQLite FTS5/HippoRAG 2 + 双时态事实 + 本地 Worktree 梦境引擎）",
   "license": "GPL-3.0-only",
   "type": "module",
   "main": "./lib/index.js",
   "icon": "./icon.svg",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/DNPMBHC/Palimpsest.git"
+    "url": "git+https://github.com/DNPMBHC/Folio.git"
   },
-  "homepage": "https://github.com/DNPMBHC/Palimpsest#readme",
+  "homepage": "https://github.com/DNPMBHC/Folio#readme",
   "bugs": {
-    "url": "https://github.com/DNPMBHC/Palimpsest/issues"
+    "url": "https://github.com/DNPMBHC/Folio/issues"
   },
   "keywords": [
+    "folio",
     "deepseek-harness",
     "dsh-plugin",
     "dsh-bundle",

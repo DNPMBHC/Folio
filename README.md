@@ -1,4 +1,6 @@
-# Palimpsest
+# Folio（书卷）
+
+> *formerly Palimpsest（原名 Palimpsest，内部包名与已有记忆数据完全兼容）*
 
 > **Native 4-Layer Hybrid Long-Term Memory Plugin for DeepSeek Harness (`0.2.2+` / `dsh.bundle`)**
 >
@@ -10,7 +12,7 @@
 
 ## Overview
 
-**Palimpsest** plugs a local-first, version-controlled, 4-layer hybrid memory engine directly into **DeepSeek Harness** as a first-class external bundle (`dsh.bundle` + `dsh.client`), inheriting DeepSeek Harness's native desktop/web shell, model routing, tool execution (Native & PTC), and theme tokens:
+**Folio** plugs a local-first, version-controlled, 4-layer hybrid memory engine directly into **DeepSeek Harness** as a first-class external bundle (`dsh.bundle` + `dsh.client`), inheriting DeepSeek Harness's native desktop/web shell, model routing, tool execution (Native & PTC), and theme tokens:
 
 - **L1 — MemFS v2 Git Repository**: Human-readable local Markdown memory files with YAML frontmatter, directory indices (`MEMORY.md`), automatic Git versioning, and a **byte-frozen system prompt prefix** registered via `ctx.systemPrompt.section()` to preserve high LLM Prompt Cache hit rates. Supports mounting existing local MemFS repositories non-destructively.
 - **L2 — Tri-Path Hybrid Recall Engine**: Powered by Node 22+/24 built-in `node:sqlite` (zero native C++ build steps), combining **SQLite FTS5 `trigram` search + semantic vector scoring + HippoRAG 2 Personalized PageRank (PPR) multi-hop graph association** with RRF fusion, automatically injected per turn via `ctx.systemPrompt.context()`.
@@ -29,10 +31,10 @@
 DSH="/Applications/DeepSeek Harness.app/Contents/Resources/runtime/cli/bin/dsh"
 
 # Install into the Desktop profile (restart DeepSeek Harness to open "Memory" from the sidebar)
-"$DSH" plugin --profile desktop add github:DNPMBHC/Palimpsest
+"$DSH" plugin --profile desktop add github:DNPMBHC/Folio
 
 # Or install from a local clone
-"$DSH" plugin --profile desktop add file:/path/to/Palimpsest
+"$DSH" plugin --profile desktop add file:/path/to/Folio
 ```
 
 ### Option 2: Via DeepSeek Harness Plugins UI
@@ -40,7 +42,7 @@ DSH="/Applications/DeepSeek Harness.app/Contents/Resources/runtime/cli/bin/dsh"
 Open **DeepSeek Harness → Plugins** and install:
 
 ```text
-github:DNPMBHC/Palimpsest
+github:DNPMBHC/Folio
 ```
 
 ### Updating from GitHub
@@ -49,10 +51,10 @@ github:DNPMBHC/Palimpsest
 DSH="/Applications/DeepSeek Harness.app/Contents/Resources/runtime/cli/bin/dsh"
 
 # Update to the latest release/commit on GitHub
-"$DSH" plugin --profile desktop add github:DNPMBHC/Palimpsest
+"$DSH" plugin --profile desktop add github:DNPMBHC/Folio
 
 # Or pin a specific release tag
-"$DSH" plugin --profile desktop add github:DNPMBHC/Palimpsest#v0.4.0
+"$DSH" plugin --profile desktop add github:DNPMBHC/Folio#v0.4.1
 ```
 
 You can also check the current plugin version, latest GitHub release, and DeepSeek Harness compatibility inside **Memory Center → Manage → 版本与更新**. Restart DeepSeek Harness (or reload the plugin) after updating.
@@ -76,8 +78,8 @@ Once enabled, DeepSeek Harness agents automatically gain access to:
 ## Development & Auto-Reload Workflow
 
 ```bash
-git clone https://github.com/DNPMBHC/Palimpsest.git
-cd Palimpsest
+git clone https://github.com/DNPMBHC/Folio.git
+cd Folio
 npm install
 
 # Build host & client bundles (lib/index.js + lib/client.js)

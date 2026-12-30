@@ -1,8 +1,8 @@
-# Palimpsest 技术架构（DeepSeek Harness 原生插件版）
+# Folio（书卷）技术架构（DeepSeek Harness 原生插件版）
 
 ## 1. 架构定位
 
-Palimpsest 采用 **Host + Client 双面插件架构**（符合 DeepSeek Harness `0.2.2+` 的 `dsh.bundle` 与 `dsh.client` 规范），不重复造壳，直接将四层混合记忆引擎注入 DeepSeek Harness 的 Cordis 宿主与浏览器客户端。
+Folio（原 Palimpsest）采用 **Host + Client 双面插件架构**（符合 DeepSeek Harness `0.2.2+` 的 `dsh.bundle` 与 `dsh.client` 规范），不重复造壳，直接将四层混合记忆引擎注入 DeepSeek Harness 的 Cordis 宿主与浏览器客户端。
 
 ```text
 DeepSeek Harness Host (Node 24 / Cordis)

@@ -147,5 +147,5 @@ test('checkPluginUpdate 在无 Release (404) 时回退 tags 并优雅处理异�
     pluginRoot: path.resolve(process.cwd()),
     execFileFn: async () => ({ stdout: '0.3.0-rc.5\n' }),
   });
-  assert.equal(info.currentVersion, '0.4.0');
+  assert.equal(info.currentVersion, '0.4.1');
 });

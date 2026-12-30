@@ -1,4 +1,6 @@
-# Palimpsest（重卷 / 叠书）
+# Folio（书卷）
+
+> *原名 Palimpsest — 内部包名与已有记忆数据保持 100% 兼容，升级无需迁移*
 
 > **DeepSeek Harness 原生四层混合长程记忆插件**（对齐 DeepSeek Harness `0.2.2+` / `dsh.bundle` 规范）
 >
@@ -10,7 +12,7 @@
 
 ## 为什么做插件，而不是重写整个壳？
 
-DeepSeek Harness 已经提供了完整的桌面端 / Web 端交互体验、多模型协议适配、工具调度（Native & PTC）、设置中心与插件热重载机制。**Palimpsest 专注做好最核心的护城河——四层混合长程记忆引擎与可视化记忆中心**，以标准外部插件包（`dsh.bundle` + `dsh.client`）无缝融入 DeepSeek Harness：
+DeepSeek Harness 已经提供了完整的桌面端 / Web 端交互体验、多模型协议适配、工具调度（Native & PTC）、设置中心与插件热重载机制。**Folio 专注做好最核心的护城河——四层混合长程记忆引擎与可视化记忆中心**，以标准外部插件包（`dsh.bundle` + `dsh.client`）无缝融入 DeepSeek Harness：
 
 - **L1 — MemFS v2 Git 记忆仓库**：所有记忆都是人类可读、可版本回溯的本地 Markdown 文件（YAML frontmatter + 目录索引 `MEMORY.md`），核心层编译为**字节级冻结的系统前缀**注册到 `ctx.systemPrompt.section()`，绝不破坏 LLM Prompt Cache 命中率；并支持直接挂载您已有的本地 MemFS 目录。
 - **L2 — 毫秒级三路混合召回引擎**：基于 Node 22+/24 原生 `node:sqlite`（零 C++ 编译依赖），融合 **SQLite FTS5 `trigram` 中英文精确全文检索 + 语义向量检索 + HippoRAG 2 个性化 PageRank (PPR) 图谱多跳联想**，经 RRF 融合后在每轮用户消息到达时通过 `ctx.systemPrompt.context()` 自动预取关联记忆。
@@ -31,10 +33,10 @@ DeepSeek Harness 已经提供了完整的桌面端 / Web 端交互体验、多�
 DSH="/Applications/DeepSeek Harness.app/Contents/Resources/runtime/cli/bin/dsh"
 
 # 安装到桌面端（重启 DeepSeek Harness 后左侧边栏即出现「记忆中心」）
-"$DSH" plugin --profile desktop add github:DNPMBHC/Palimpsest
+"$DSH" plugin --profile desktop add github:DNPMBHC/Folio
 
 # 或从本地克隆目录安装
-"$DSH" plugin --profile desktop add file:/path/to/Palimpsest
+"$DSH" plugin --profile desktop add file:/path/to/Folio
 ```
 
 ### 方式二：在 DeepSeek Harness「插件」页面安装
@@ -42,7 +44,7 @@ DSH="/Applications/DeepSeek Harness.app/Contents/Resources/runtime/cli/bin/dsh"
 打开 DeepSeek Harness → 左侧栏 **插件 (Plugins)** → 安装外部插件包，填入：
 
 ```text
-github:DNPMBHC/Palimpsest
+github:DNPMBHC/Folio
 ```
 
 ### 从 GitHub 更新插件
@@ -51,10 +53,10 @@ github:DNPMBHC/Palimpsest
 DSH="/Applications/DeepSeek Harness.app/Contents/Resources/runtime/cli/bin/dsh"
 
 # 更新到 GitHub 最新版本
-"$DSH" plugin --profile desktop add github:DNPMBHC/Palimpsest
+"$DSH" plugin --profile desktop add github:DNPMBHC/Folio
 
 # 或锁定到指定 Release 标签
-"$DSH" plugin --profile desktop add github:DNPMBHC/Palimpsest#v0.4.0
+"$DSH" plugin --profile desktop add github:DNPMBHC/Folio#v0.4.1
 ```
 
 也可以在插件内 **「记忆中心 → 管理记忆 AI → 版本与更新」** 一键检测 GitHub 最新版本、查看发布说明与 DeepSeek Harness 兼容性。更新完成后，请重启 DeepSeek Harness 或在插件页重载以生效。
@@ -80,8 +82,8 @@ DSH="/Applications/DeepSeek Harness.app/Contents/Resources/runtime/cli/bin/dsh"
 ## 本地开发与自动重载工作流
 
 ```bash
-git clone https://github.com/DNPMBHC/Palimpsest.git
-cd Palimpsest
+git clone https://github.com/DNPMBHC/Folio.git
+cd Folio
 npm install
 
 # 1. 构建宿主与客户端产物（lib/index.js + lib/client.js）

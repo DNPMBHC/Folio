@@ -82,7 +82,7 @@ export default function UpdatePanel({ setParentNotice, setParentError }) {
       <div className="plm-card" style={{ padding: 14, display: 'flex', flexDirection: 'column', gap: 10 }}>
         <div className="plm-card-row" style={{ alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-            <strong style={{ fontSize: 13.5 }}>Palimpsest 版本与 GitHub 更新</strong>
+            <strong style={{ fontSize: 13.5 }}>Folio（书卷）版本与 GitHub 更新</strong>
             <span className="plm-pill plm-mono">v{currentVersion}</span>
             {hasUpdate && (
               <span className="plm-pill" style={{ color: 'var(--plm-accent)', borderColor: 'var(--plm-accent)' }}>
@@ -105,7 +105,7 @@ export default function UpdatePanel({ setParentNotice, setParentError }) {
 
         <div style={{ fontSize: 12, color: 'var(--plm-fg-2)', display: 'flex', flexDirection: 'column', gap: 4 }}>
           <div>
-            仓库：<a className="plm-md-link" href={info?.repoUrl || 'https://github.com/DNPMBHC/Palimpsest'} target="_blank" rel="noreferrer">{info?.repoSlug || 'DNPMBHC/Palimpsest'}</a>
+            仓库：<a className="plm-md-link" href={info?.repoUrl || 'https://github.com/DNPMBHC/Folio'} target="_blank" rel="noreferrer">{info?.repoSlug || 'DNPMBHC/Folio'}</a>
           </div>
           <div>
             安装来源：{INSTALL_LABELS[install.kind] || INSTALL_LABELS.unknown}
@@ -192,7 +192,7 @@ export default function UpdatePanel({ setParentNotice, setParentError }) {
           <div>当前 DSH 版本：<span className="plm-mono">{dsh.version ? `v${dsh.version}` : '未检测到'}</span></div>
           <div>插件要求范围：<span className="plm-mono">{dsh.requiredRange || '未声明'}</span></div>
           <div style={{ color: 'var(--plm-fg-3)', fontSize: 11.5 }}>
-            {info?.restartHint || '更新或重新构建后，请重启 DeepSeek Harness 或在插件页重载 Palimpsest 以生效。'}
+            {info?.restartHint || '更新或重新构建后，请重启 DeepSeek Harness 或在插件页重载 Folio 以生效。'}
           </div>
         </div>
       </div>

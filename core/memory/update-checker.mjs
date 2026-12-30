@@ -15,7 +15,7 @@ import { promisify } from 'node:util';
 
 const execFileAsync = promisify(execFile);
 
-const DEFAULT_REPO_SLUG = 'DNPMBHC/Palimpsest';
+const DEFAULT_REPO_SLUG = 'DNPMBHC/Folio';
 const DEFAULT_CACHE_TTL_MS = 10 * 60 * 1000;
 const DEFAULT_TIMEOUT_MS = 6000;
 const MAC_DSH_CLI = '/Applications/DeepSeek Harness.app/Contents/Resources/runtime/cli/bin/dsh';
@@ -252,7 +252,7 @@ export async function getSystemPluginInfo({ pluginRoot, profileDir = '', execFil
     repoUrl: manifest.repoUrl,
     releasesUrl: `${manifest.repoUrl}/releases`,
     installSource: install,
-    restartHint: '更新或重新构建后，请重启 DeepSeek Harness 或在插件页重载 Palimpsest 以生效。',
+    restartHint: '更新或重新构建后，请重启 DeepSeek Harness 或在插件页重载 Folio 以生效。',
     dsh: {
       version: dshRuntime.version,
       source: dshRuntime.source,
@@ -271,7 +271,7 @@ async function fetchJsonWithTimeout(url, { fetchFn, timeoutMs, headers = {} }) {
       signal: controller.signal,
       headers: {
         Accept: 'application/vnd.github+json',
-        'User-Agent': 'Palimpsest-Update-Checker',
+        'User-Agent': 'Folio-Update-Checker',
         ...headers,
       },
     });
