@@ -20,11 +20,11 @@ const LOCALE_NS = 'palimpsest';
 const LOCALE_DICTIONARIES = {
   zh: {
     panel: '记忆',
-    title: '记忆',
+    title: 'Folio（长期记忆）',
   },
   en: {
-    panel: 'Memory',
-    title: 'Memory',
+    panel: '记忆',
+    title: 'Folio（长期记忆）',
   },
 };
 

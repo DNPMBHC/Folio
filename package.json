@@ -1,7 +1,7 @@
 {
   "name": "folio",
-  "version": "0.5.0",
-  "description": "Folio 长期记忆 — DeepSeek Harness 四层混合长程记忆插件（Git 记忆档案 + SQLite FTS5/HippoRAG 2 + 关键事实演化 + 自动梦境整理）",
+  "version": "0.5.1",
+  "description": "Folio（长期记忆）— 面向 DeepSeek Harness 的纯本地长期记忆插件：稳定缓存前缀、三路混合召回、双时间线事实演化与隔离沙箱自动整理",
   "license": "GPL-3.0-only",
   "type": "module",
   "main": "./lib/index.js",
@@ -20,7 +20,6 @@
     "deepseek-harness",
     "dsh-plugin",
     "dsh-bundle",
-    "palimpsest",
     "memory",
     "memfs",
     "hipporag",
@@ -52,6 +51,7 @@
     "README.zh.md"
   ],
   "dsh": {
+    "displayName": "Folio（长期记忆）",
     "bundle": {
       "patch": "./cordis.patch.yml"
     },

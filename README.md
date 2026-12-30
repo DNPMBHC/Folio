@@ -1,4 +1,4 @@
-# Folio Memory
+# Folio（长期记忆）
 
 > Long-term memory plugin for **DeepSeek Harness** — **Remembers what matters, keeps personas separate, makes every change visible, and stays local on your device.**
 
@@ -17,6 +17,18 @@ With **Folio**, your AI behaves like someone who genuinely knows you over time:
 - **Grows with your approval**: When an adjustment to the AI's style or notes is suggested, Folio presents it for your review first. Nothing is silently overwritten, and every change can be rolled back.
 - **Stays out of the way when you need a blank slate**: When starting a new chat, choose any memory-enabled AI—or switch to **Memory-Free Mode** for quick one-off tasks with zero carryover.
 - **Fully transparent**: Open **Memory** in the sidebar to see everything the AI remembers, how memories connect, and how they have evolved over time. Edit or delete anything whenever you want.
+
+---
+
+## Why Folio's Architecture Stands Out
+
+Simple memory plugins rely on brief chat summaries or a single vector store, which often lose details, overwrite past facts, or slow down replies. Folio uses a 4-layer local-first design built for long-term reliability:
+
+- **Prefix-Cache Friendly**: Core memory stays frozen as a stable prompt prefix while only relevant fragments are recalled per turn—keeping responses fast and lowering token costs.
+- **Tri-Path Hybrid Recall**: Combines exact keyword search, semantic matching, and multi-hop relationship association so even buried details resurface when relevant.
+- **Bi-Temporal Fact Lineage**: Tracks both when a fact was valid and when it was recorded. Updates supersede old values while keeping full history intact.
+- **Readable Local Archive & Sandboxed Consolidation**: Every memory is stored locally as human-readable documents with full edit history and one-click rollback. Automatic cleanup runs in an isolated sandbox and shows clear diffs before merging.
+- **Zero External Dependencies**: No extra database or cloud account required—install, restart DeepSeek Harness, and start using it.
 
 ---
 
@@ -71,7 +83,7 @@ DSH="/Applications/DeepSeek Harness.app/Contents/Resources/runtime/cli/bin/dsh"
 "$DSH" plugin --profile desktop add github:DNPMBHC/Folio
 
 # Or install a specific release
-"$DSH" plugin --profile desktop add github:DNPMBHC/Folio#v0.5.0
+"$DSH" plugin --profile desktop add github:DNPMBHC/Folio#v0.5.1
 ```
 
 Restart DeepSeek Harness after updating.
