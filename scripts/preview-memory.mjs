@@ -74,7 +74,7 @@ const HTML = `<!doctype html>
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Palimpsest · DeepSeek Harness 插件预览</title>
+  <title>Folio 长期记忆 · DeepSeek Harness 插件预览</title>
   <style>
     html, body, #root { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; }
     body { font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", sans-serif; background: #f7f8fa; }
@@ -119,7 +119,7 @@ const HTML = `<!doctype html>
     (function boot() {
       const React = window.__PREVIEW_VENDOR__['react'];
       const { createRoot } = window.__PREVIEW_VENDOR__['react-dom/client'];
-      const mod = window.__ModuleLoader__.get('palimpsest');
+      const mod = window.__ModuleLoader__.get('folio');
       const registered = { main: null, nav: null, navLabel: '记忆中心' };
       const mockCtx = {
         effect(fn) { fn(); return () => {}; },
@@ -233,6 +233,6 @@ const server = http.createServer(async (req, res) => {
 
 server.listen(PORT, '127.0.0.1', () => {
   const def = runtime.manager.getBodyMeta(runtime.manager.config.defaultBodyId);
-  console.log(`🚀 Palimpsest 插件预览已就绪: http://127.0.0.1:${PORT}`);
+  console.log(`🚀 Folio 长期记忆 插件预览已就绪: http://127.0.0.1:${PORT}`);
   console.log(`   默认记忆体: ${def?.name} (${def?.memoryDir})`);
 });

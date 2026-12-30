@@ -126,7 +126,7 @@ async function callFetchRpc(route, method, params = {}) {
 
 test('DSH Manifest 契约与零运行时依赖校验', () => {
   const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'));
-  assert.equal(pkg.name, 'palimpsest');
+  assert.equal(pkg.name, 'folio');
   assert.equal(pkg.license, 'GPL-3.0-only');
   assert.equal(pkg.dependencies, undefined, '插件不应声明任何外部运行时 dependencies');
   assert.equal(
@@ -150,7 +150,7 @@ test('DSH Host 产物 (lib/index.js): 多记忆体隔离、无记忆模式 0 注
 
   try {
     const hostMod = await import(`../lib/index.js?v=${Date.now()}`);
-    assert.equal(hostMod.name, 'palimpsest');
+    assert.equal(hostMod.name, 'folio');
     assert.deepEqual(hostMod.inject, []);
 
     const harness = createMockHostContext();
@@ -705,7 +705,7 @@ test('DSH Client 产物 (lib/client.js): meta.stylesheets、HOC 透传 children�
     },
     document: {
       querySelector(sel) {
-        if (sel === 'style[data-plugin="palimpsest"]' && preinstalledStyle) return { tag: 'style' };
+        if (sel === 'style[data-plugin="folio"]' && preinstalledStyle) return { tag: 'style' };
         return null;
       },
       createElement(tag) {
@@ -719,7 +719,7 @@ test('DSH Client 产物 (lib/client.js): meta.stylesheets、HOC 透传 children�
     },
   };
   vm.runInNewContext(clientCode, sandbox);
-  assert.ok(loadedMod && loadedMod.id === 'palimpsest');
+  assert.ok(loadedMod && loadedMod.id === 'folio');
   assert.equal(typeof loadedMod.meta, 'function', '新版 DSH Client 产物应声明 meta() 延迟元信息');
   const metaObj = loadedMod.meta();
   assert.ok(metaObj?.stylesheets?.['plugin/client/styles.css'], 'meta.stylesheets 应包含 plugin/client/styles.css');
@@ -759,7 +759,7 @@ test('DSH Client 产物 (lib/client.js): meta.stylesheets、HOC 透传 children�
     throw new Error(`Unexpected external require: ${id}`);
   });
 
-  assert.equal(exports.name, 'palimpsest-ui');
+  assert.equal(exports.name, 'folio-ui');
   assert.deepEqual([...exports.inject], ['slots', 'locale']);
 
   const registeredSlots = [];
@@ -796,7 +796,7 @@ test('DSH Client 产物 (lib/client.js): meta.stylesheets、HOC 透传 children�
   // 1) 未预先安装样式时（旧版 DSH / 预览模式），自动兜底注入带 data-plugin 标记的 <style>
   exports.apply(mockClientCtx);
   assert.equal(appendedStyles.length, 1);
-  assert.equal(appendedStyles[0].dataset.plugin, 'palimpsest');
+  assert.equal(appendedStyles[0].dataset.plugin, 'folio');
 
   // 2) 当新版 ui-renderer 已通过 meta.stylesheets 安装样式时，不再重复插入 <style>
   preinstalledStyle = true;

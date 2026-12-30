@@ -1,6 +1,6 @@
 - insert:
-    - id: palimpsest
-      name: palimpsest
+    - id: folio
+      name: folio
       config:
         memoryDir: ''
         autoPrefetch: true

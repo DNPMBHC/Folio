@@ -217,9 +217,9 @@ export default function ImportWizardModal({
   const [bodies, setBodies] = useState(() => getBodiesSnapshot().bodies || []);
   const [targetBodyId, setTargetBodyId] = useState(() => initialBodyId || getActiveCenterBodyId());
   const [workspaces, setWorkspaces] = useState([]);
-  const [defaultImportDir, setDefaultImportDir] = useState('~/Palimpsest-Imports');
-  const [defaultArchiveDir, setDefaultArchiveDir] = useState('~/Palimpsest-Imports/memory-archive');
-  const [archiveDir, setArchiveDir] = useState('~/Palimpsest-Imports/memory-archive');
+  const [defaultImportDir, setDefaultImportDir] = useState('~/Folio-Imports');
+  const [defaultArchiveDir, setDefaultArchiveDir] = useState('~/Folio-Imports/memory-archive');
+  const [archiveDir, setArchiveDir] = useState('~/Folio-Imports/memory-archive');
   const [archiveInspect, setArchiveInspect] = useState(null);
   const [archiveMode, setArchiveMode] = useState(false);
   const [canPickDirectory, setCanPickDirectory] = useState(false);
@@ -362,7 +362,7 @@ export default function ImportWizardModal({
       if (workspaceResult.status === 'fulfilled') {
         const res = workspaceResult.value;
         const ws = res?.workspaces || [];
-        const fallbackDir = res?.defaultImportDir || '~/Palimpsest-Imports';
+        const fallbackDir = res?.defaultImportDir || '~/Folio-Imports';
         const fallbackArch = res?.defaultArchiveDir || `${fallbackDir}/memory-archive`;
         setWorkspaces(ws);
         setDefaultImportDir(fallbackDir);
@@ -405,8 +405,8 @@ export default function ImportWizardModal({
         }
       } else {
         setWorkspaceMode('custom');
-        setWorkspaceCwd('~/Palimpsest-Imports');
-        setCustomWorkspaceDir('~/Palimpsest-Imports');
+        setWorkspaceCwd('~/Folio-Imports');
+        setCustomWorkspaceDir('~/Folio-Imports');
       }
     });
   }, []);

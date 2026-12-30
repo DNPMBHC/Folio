@@ -82,7 +82,7 @@ export default function UpdatePanel({ setParentNotice, setParentError }) {
       <div className="plm-card" style={{ padding: 14, display: 'flex', flexDirection: 'column', gap: 10 }}>
         <div className="plm-card-row" style={{ alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-            <strong style={{ fontSize: 13.5 }}>Folio（书卷）版本与 GitHub 更新</strong>
+            <strong style={{ fontSize: 13.5 }}>Folio 长期记忆 · 版本与 GitHub 更新</strong>
             <span className="plm-pill plm-mono">v{currentVersion}</span>
             {hasUpdate && (
               <span className="plm-pill" style={{ color: 'var(--plm-accent)', borderColor: 'var(--plm-accent)' }}>

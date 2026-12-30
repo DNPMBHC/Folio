@@ -1,4 +1,4 @@
-# Folio（书卷）技术架构（DeepSeek Harness 原生插件版）
+# Folio 长期记忆 技术架构（DeepSeek Harness 原生插件版）
 
 ## 1. 架构定位
 

@@ -125,7 +125,7 @@ export function findPluginRoot(startDir) {
     if (fs.existsSync(pkgPath)) {
       try {
         const pkg = JSON.parse(fs.readFileSync(pkgPath, 'utf8'));
-        if (pkg?.name === 'palimpsest') return cur;
+        if (pkg?.name === 'folio' || pkg?.name === 'palimpsest') return cur;
       } catch {
         // ignore invalid package.json
       }
@@ -146,7 +146,7 @@ export function readPluginManifest(pluginRoot) {
     const repoSlug = parseGithubRepoSlug(repoUrl);
     return {
       root,
-      name: String(pkg.name || 'palimpsest'),
+      name: String(pkg.name || 'folio'),
       version: String(pkg.version || '0.0.0'),
       repoSlug,
       repoUrl: `https://github.com/${repoSlug}`,
@@ -155,7 +155,7 @@ export function readPluginManifest(pluginRoot) {
   } catch {
     return {
       root,
-      name: 'palimpsest',
+      name: 'folio',
       version: '0.0.0',
       repoSlug: DEFAULT_REPO_SLUG,
       repoUrl: `https://github.com/${DEFAULT_REPO_SLUG}`,
@@ -164,7 +164,7 @@ export function readPluginManifest(pluginRoot) {
   }
 }
 
-export function detectInstallSource({ profileDir = '', repoSlug = DEFAULT_REPO_SLUG, pluginName = 'palimpsest' } = {}) {
+export function detectInstallSource({ profileDir = '', repoSlug = DEFAULT_REPO_SLUG, pluginName = 'folio' } = {}) {
   const dshHome = process.env.DSH_HOME || path.join(os.homedir(), '.dsh');
   const candidates = profileDir
     ? [{ profile: path.basename(profileDir), dir: profileDir }]
@@ -173,13 +173,15 @@ export function detectInstallSource({ profileDir = '', repoSlug = DEFAULT_REPO_S
         { profile: 'web', dir: path.join(dshHome, 'profiles', 'web') },
       ];
 
+  const lookupNames = [pluginName, 'folio', 'palimpsest'].filter(Boolean);
   for (const item of candidates) {
     const pkgPath = path.join(item.dir, 'package.json');
     if (!fs.existsSync(pkgPath)) continue;
     try {
       const pkg = JSON.parse(fs.readFileSync(pkgPath, 'utf8'));
-      const spec = pkg?.dependencies?.[pluginName];
-      if (!spec || typeof spec !== 'string') continue;
+      const matchedName = lookupNames.find((n) => typeof pkg?.dependencies?.[n] === 'string');
+      const spec = matchedName ? pkg.dependencies[matchedName] : '';
+      if (!spec) continue;
       let kind = 'npm';
       if (spec.startsWith('file:') || spec.startsWith('link:')) kind = 'local';
       else if (spec.startsWith('github:') || spec.includes('github.com')) kind = 'github';

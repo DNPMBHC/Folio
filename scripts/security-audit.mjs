@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Palimpsest 开源发布前安全与版权零残留审计脚本
+ * Folio 长期记忆 开源发布前安全与版权零残留审计脚本
  * 检查：密钥模式 / 个人私有域名 / 私有数据目录 / 未授权第三方品牌或黑盒产物
  */
 import fs from 'node:fs';
@@ -8,7 +8,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const IGNORE_DIRS = new Set(['node_modules', '.git', 'app/dist', 'release', 'data', '.palimpsest', '.preview-state']);
+const IGNORE_DIRS = new Set(['node_modules', '.git', 'app/dist', 'release', 'data', '.folio', '.palimpsest', '.preview-state']);
 
 const FORBIDDEN_PATTERNS = [
   { name: 'OpenAI/DeepSeek API Key', regex: /\bsk-[A-Za-z0-9]{20,}\b/g },
@@ -54,4 +54,4 @@ if (findings.length > 0) {
   process.exit(1);
 }
 
-console.log('✅ Palimpsest 安全、隐私与版权零残留审计全部通过！');
+console.log('✅ Folio 安全、隐私与版权零残留审计全部通过！');

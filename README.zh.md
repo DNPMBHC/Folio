@@ -1,6 +1,6 @@
-# Folio（书卷）
+# Folio 长期记忆
 
-> *原名 Palimpsest — 内部包名与已有记忆数据保持 100% 兼容，升级无需迁移*
+> *原名 Palimpsest — 包名与界面全面升级为 **Folio（长期记忆）**，同时无损兼容已有 `~/.palimpsest` 记忆数据*
 
 > **DeepSeek Harness 原生四层混合长程记忆插件**（对齐 DeepSeek Harness `0.2.2+` / `dsh.bundle` 规范）
 >
@@ -56,7 +56,7 @@ DSH="/Applications/DeepSeek Harness.app/Contents/Resources/runtime/cli/bin/dsh"
 "$DSH" plugin --profile desktop add github:DNPMBHC/Folio
 
 # 或锁定到指定 Release 标签
-"$DSH" plugin --profile desktop add github:DNPMBHC/Folio#v0.4.1
+"$DSH" plugin --profile desktop add github:DNPMBHC/Folio#v0.5.0
 ```
 
 也可以在插件内 **「记忆中心 → 管理记忆 AI → 版本与更新」** 一键检测 GitHub 最新版本、查看发布说明与 DeepSeek Harness 兼容性。更新完成后，请重启 DeepSeek Harness 或在插件页重载以生效。

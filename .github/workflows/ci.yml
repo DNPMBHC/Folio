@@ -16,8 +16,8 @@ jobs:
           node-version: '22'
       - name: Configure git identity for MemFS tests
         run: |
-          git config --global user.name "Palimpsest CI"
-          git config --global user.email "ci@palimpsest.local"
+          git config --global user.name "Folio CI"
+          git config --global user.email "ci@folio.local"
       - name: Install devDependencies
         run: npm ci
       - name: Build DSH plugin bundles

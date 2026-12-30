@@ -52,7 +52,7 @@ function PalimpsestNavIcon({ size = 16 } = {}) {
   );
 }
 
-export const name = 'palimpsest-ui';
+export const name = 'folio-ui';
 export const inject = ['slots', 'locale'];
 
 function readOptionalService(ctx, serviceName) {
@@ -90,10 +90,10 @@ export function apply(ctx) {
     const hostManagesStyles =
       (typeof modulesService?.subscribeModules === 'function' &&
         typeof modulesService?.activeRecords === 'function') ||
-      Boolean(typeof document.querySelector === 'function' && document.querySelector('style[data-plugin="palimpsest"]'));
+      Boolean(typeof document.querySelector === 'function' && (document.querySelector('style[data-plugin="folio"]') || document.querySelector('style[data-plugin="palimpsest"]')));
     if (hostManagesStyles) return () => {};
     const style = document.createElement('style');
-    style.dataset.plugin = 'palimpsest';
+    style.dataset.plugin = 'folio';
     style.dataset.palimpsestStyle = 'true';
     style.textContent = cssText;
     document.head.appendChild(style);

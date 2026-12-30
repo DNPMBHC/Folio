@@ -1,6 +1,6 @@
-# Folio（书卷）
+# Folio Memory
 
-> *formerly Palimpsest（原名 Palimpsest，内部包名与已有记忆数据完全兼容）*
+> *formerly Palimpsest — existing memory data in `~/.palimpsest` and internal API routes stay fully compatible*
 
 > **Native 4-Layer Hybrid Long-Term Memory Plugin for DeepSeek Harness (`0.2.2+` / `dsh.bundle`)**
 >
@@ -54,7 +54,7 @@ DSH="/Applications/DeepSeek Harness.app/Contents/Resources/runtime/cli/bin/dsh"
 "$DSH" plugin --profile desktop add github:DNPMBHC/Folio
 
 # Or pin a specific release tag
-"$DSH" plugin --profile desktop add github:DNPMBHC/Folio#v0.4.1
+"$DSH" plugin --profile desktop add github:DNPMBHC/Folio#v0.5.0
 ```
 
 You can also check the current plugin version, latest GitHub release, and DeepSeek Harness compatibility inside **Memory Center → Manage → 版本与更新**. Restart DeepSeek Harness (or reload the plugin) after updating.

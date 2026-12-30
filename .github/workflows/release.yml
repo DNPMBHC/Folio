@@ -22,8 +22,8 @@ jobs:
 
       - name: Configure git identity for MemFS tests
         run: |
-          git config --global user.name "Palimpsest Release Bot"
-          git config --global user.email "release@palimpsest.local"
+          git config --global user.name "Folio Release Bot"
+          git config --global user.email "release@folio.local"
 
       - name: Verify tag matches package.json version
         run: |
@@ -64,4 +64,4 @@ jobs:
           generate_release_notes: true
           make_latest: true
           files: |
-            palimpsest-*.tgz
+            folio-*.tgz

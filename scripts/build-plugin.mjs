@@ -107,7 +107,7 @@ const clientOptions = {
   ],
   plugins: [rawCssPlugin, emitClientWithMetaPlugin],
   banner: {
-    js: `(() => {\nwindow.__ModuleLoader__.load({ id: "palimpsest", meta: () => ({ stylesheets: { ${JSON.stringify(STYLES_REL)}: { text: () => __getPalimpsestCss__() } } }), factory: (require) => {\nvar module = { exports: {} }; var exports = module.exports;`,
+    js: `(() => {\nwindow.__ModuleLoader__.load({ id: "folio", meta: () => ({ stylesheets: { ${JSON.stringify(STYLES_REL)}: { text: () => __getPalimpsestCss__() } } }), factory: (require) => {\nvar module = { exports: {} }; var exports = module.exports;`,
   },
   footer: {
     js: '\nreturn module.exports; } });',
@@ -118,7 +118,7 @@ const clientOptions = {
 async function buildOnce() {
   const t0 = Date.now();
   await Promise.all([esbuild.build(hostOptions), esbuild.build(clientOptions)]);
-  console.log(`✅ Palimpsest DSH 插件构建完成（lib/index.js + lib/client.js，${Date.now() - t0}ms）`);
+  console.log(`✅ Folio DSH 插件构建完成（lib/index.js + lib/client.js，${Date.now() - t0}ms）`);
 }
 
 if (WATCH) {

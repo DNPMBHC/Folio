@@ -503,7 +503,7 @@ export default function BackupPanel({
               <input
                 className="plm-input"
                 style={{ flex: 1, fontFamily: 'var(--plm-mono)', fontSize: 12.5 }}
-                placeholder="例如：~/Palimpsest-Backups"
+                placeholder="例如：~/Folio-Backups"
                 value={outputDir}
                 onChange={(e) => setOutputDir(e.target.value)}
               />
@@ -581,7 +581,7 @@ export default function BackupPanel({
               <input
                 className="plm-input"
                 style={{ flex: 1, fontFamily: 'var(--plm-mono)', fontSize: 12.5 }}
-                placeholder="或直接输入本地路径，例如：~/Palimpsest-Backups/xxx.palimpsest.zip"
+                placeholder="或直接输入本地路径，例如：~/Folio-Backups/xxx.palimpsest.zip"
                 value={localZipPath}
                 onChange={(e) => setLocalZipPath(e.target.value)}
               />

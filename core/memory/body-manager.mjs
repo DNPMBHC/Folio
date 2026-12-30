@@ -171,7 +171,12 @@ export async function searchSessionMemory(session, inst, query, options) {
 
 export class MemoryBodyManager {
   constructor(options = {}) {
-    this.stateDir = expandHome(options.stateDir || process.env.PALIMPSEST_STATE_DIR || '~/.palimpsest');
+    const defaultStateDir = fs.existsSync(expandHome('~/.folio'))
+      ? '~/.folio'
+      : fs.existsSync(expandHome('~/.palimpsest'))
+        ? '~/.palimpsest'
+        : '~/.folio';
+    this.stateDir = expandHome(options.stateDir || process.env.FOLIO_STATE_DIR || process.env.PALIMPSEST_STATE_DIR || defaultStateDir);
     fs.mkdirSync(this.stateDir, { recursive: true });
 
     this.registryPath = path.join(this.stateDir, 'bodies.json');

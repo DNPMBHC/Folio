@@ -177,7 +177,7 @@ async function pickSystemDirectory(hostServices = {}, promptText = '选择导入
   throw new Error('当前环境不支持打开系统文件夹选择窗口，请直接输入文件夹路径');
 }
 
-export const name = 'palimpsest';
+export const name = 'folio';
 export const inject = [];
 
 function resolveSessionId(ctxObj) {

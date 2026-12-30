@@ -41,18 +41,18 @@ test('detectInstallSource 正确识别 local / github / npm', () => {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'plm-upd-profile-'));
   try {
     fs.writeFileSync(path.join(tmp, 'package.json'), JSON.stringify({
-      dependencies: { palimpsest: 'file:/some/local/path' },
+      dependencies: { folio: 'file:/some/local/path' },
     }));
     const localInfo = detectInstallSource({ profileDir: tmp });
     assert.equal(localInfo.kind, 'local');
     assert.equal(localInfo.updateCommand, 'git pull && npm run build');
 
     fs.writeFileSync(path.join(tmp, 'package.json'), JSON.stringify({
-      dependencies: { palimpsest: 'github:DNPMBHC/Palimpsest' },
+      dependencies: { folio: 'github:DNPMBHC/Folio' },
     }));
-    const ghInfo = detectInstallSource({ profileDir: tmp, repoSlug: 'DNPMBHC/Palimpsest' });
+    const ghInfo = detectInstallSource({ profileDir: tmp, repoSlug: 'DNPMBHC/Folio' });
     assert.equal(ghInfo.kind, 'github');
-    assert.ok(ghInfo.updateCommand.includes('github:DNPMBHC/Palimpsest'));
+    assert.ok(ghInfo.updateCommand.includes('github:DNPMBHC/Folio'));
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }
@@ -147,5 +147,5 @@ test('checkPluginUpdate 在无 Release (404) 时回退 tags 并优雅处理异�
     pluginRoot: path.resolve(process.cwd()),
     execFileFn: async () => ({ stdout: '0.3.0-rc.5\n' }),
   });
-  assert.equal(info.currentVersion, '0.4.1');
+  assert.equal(info.currentVersion, '0.5.0');
 });
